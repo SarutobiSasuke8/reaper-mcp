@@ -82,6 +82,37 @@ try {
   assert.ok(Math.abs((await b.get("/tracks/1/volume_db")) + 12) < 1e-9);
   assert.equal(await b.get("/tracks/0/volume_db"), tracks[0].volume_db);
 
+  // The same client can re-read the project without refreshing an old plan.
+  const routing = [
+    { action: "live_add_track", args: { name: "Parallel" } },
+    { action: "live_add_send", args: { source: second, sourceGuid: second, destinationFromStep: 1, gainDb: -6, pair: "1/2" } },
+  ];
+  const beforeRouting = await b.get("/tracks");
+  const stalePlan = await b.batch(routing, true);
+  assert.deepEqual(await b.get("/tracks"), beforeRouting);
+  await b.set("/tracks/0/pan", 0.1, false);
+  await b.get("/tracks");
+  await assert.rejects(b.batch(routing, false, stalePlan.previewToken), /changed/i);
+  await assert.rejects(b.batch(routing, false), /Preview the bus/);
+  const plan = await b.batch(routing, true);
+  const bus = await b.batch(routing, false, plan.previewToken);
+  const [send] = await b.get(`/tracks/${second}/sends`);
+  assert.equal(send.destinationGuid, bus.steps[0].track.guid);
+  assert.ok(Math.abs(20 * Math.log10(send.gain) + 6) < 0.001);
+  await b.mutate("live_revert_batch", { undoToken:bus.undoToken }, false);
+  assert.deepEqual(await b.get(`/tracks/${second}/sends`), []);
+  assert.equal((await b.get("/tracks")).length, beforeRouting.length);
+  await assert.rejects(b.mutate("live_revert_batch", {undoToken:bus.undoToken}, false), /no longer/);
+  const region1 = await b.mutate("live_add_marker", {name:"Chorus", beat:0, endBeat:2}, false);
+  const region2 = await b.mutate("live_add_marker", {name:"Chorus", beat:4, endBeat:8}, false);
+  await assert.rejects(b.list("/project/session/tracks", 0, 2, {name:"Chorus"}), /Ambiguous/);
+  const chorus = await b.list("/project/session/tracks", 0, 2, {name:"Chorus 2"});
+  assert.equal(chorus.region.id, region2.marker.id);
+  assert.equal(chorus.region.startBeat, 4);
+  assert.deepEqual(chorus.items[0].items, []);
+  for (const {marker} of [region1, region2])
+    await b.mutate("live_delete_marker", {id:marker.id, isRegion:true}, false);
+
   // Text survives the JSON round trip, including quotes, backslashes and non-ASCII.
   const awkward = 'Bässe "A\\B" 低音 🎚';
   await b.set("/tracks/0/name", awkward, false);
@@ -166,6 +197,7 @@ try {
         checks: [
           "protocol 3 ping with limits",
           "track GUID read and write",
+          "region lookup, read-only routing preview, stale plan rejection and guarded batch undo",
           "unicode and escaped text round trip",
           "malformed request answered without blocking",
           "dry-run batch leaves project unchanged",

@@ -1,0 +1,78 @@
+<REAPER_PROJECT 0.1 "7.0" 1
+  TEMPO 120 4 4
+  SAMPLERATE 44100 1 0
+  RENDER_FILE ""
+  RENDER_PATTERN "Chorus routing"
+  RENDER_FMT 0 2 44100
+  RENDER_RANGE 0 0 4 0 0
+  RENDER_DITHER 0
+  <RENDER_CFG
+    ZXZhdxgAAA==
+  >
+  <EXTSTATE
+    REAPER_MCP song_name "Chorus routing"
+    REAPER_MCP ppq 960
+  >
+  <TEMPOENVEX
+    ACT 1
+    VIS 1 0 0
+    PT 0 120 1
+    PT 4 90 1 0
+    PT 8 120 1 0
+  >
+  MARKER 1 0 "Chorus" 1
+  MARKER 1 4 "" 1
+  MARKER 2 6 "Chorus" 1
+  MARKER 2 10 "" 1
+  MARKER 3 5 "Chorus 2" 0
+  <TRACK
+    NAME "Lead vocal"
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    MAINSEND 1 0
+    <ITEM
+      POSITION 2
+      LENGTH 4
+      LOOP 0
+      NAME "Ends on boundary"
+      VOLPAN 1 0 1 -1
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 40 64
+        E 120 80 40 00
+        E 6600 b0 7b 00
+      >
+    >
+  >
+  <TRACK
+    NAME "Lead vocal"
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    MAINSEND 1 0
+    <ITEM
+      POSITION 5.75
+      LENGTH 3
+      LOOP 0
+      NAME "Second chorus"
+      VOLPAN 1 0 1 -1
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 40 64
+        E 120 80 40 00
+        E 4200 b0 7b 00
+      >
+    >
+  >
+  <TRACK
+    NAME "Shared reverb"
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    MAINSEND 1 0
+    AUXRECV 0 0 0.251188643150958 0 0 0 0 0 0 -1:U 0 -1
+    AUXRECV 1 0 0.35481338923357547 0 0 0 0 0 0 -1:U 0 -1
+  >
+>

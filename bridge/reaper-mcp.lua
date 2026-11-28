@@ -245,7 +245,52 @@ local function envelope_point(env,index)
 end
 
 -- Reads -------------------------------------------------------------------
-local function session_track_page(p,scope,offset,limit)
+local function track_routes(track,category)
+  local routes={__array=true}
+  local count=reaper.GetTrackNumSends(track,category)
+  assert(count<=256,"Track routing limit exceeded")
+  for i=0,count-1 do
+    local function get(key) return reaper.GetTrackSendInfo_Value(track,category,i,key) end
+    local route={index=i,sourceChannel=get("I_SRCCHAN"),destinationChannel=get("I_DSTCHAN"),
+      gain=get("D_VOL"),mode=get("I_SENDMODE"),midiFlags=get("I_MIDIFLAGS")}
+    if category==0 then route.destinationGuid=reaper.GetTrackGUID(get("P_DESTTRACK"))
+    else route.sourceGuid=reaper.GetTrackGUID(get("P_SRCTRACK")) end
+    routes[#routes+1]=route
+  end
+  return routes
+end
+
+local function track_fx_views(t)
+  local fx={__array=true}; assert(reaper.TrackFX_GetCount(t)<=128,"FX limit exceeded")
+  for i=0,reaper.TrackFX_GetCount(t)-1 do
+    local _,name=reaper.TrackFX_GetFXName(t,i)
+    fx[#fx+1]={index=i,name=name,guid=reaper.TrackFX_GetFXGUID(t,i),enabled=reaper.TrackFX_GetEnabled(t,i),parameterCount=reaper.TrackFX_GetNumParams(t,i)}
+  end
+  return fx
+end
+
+local function find_region(p,query)
+  local wanted=text(query.name,"Invalid region name",200):lower()
+  local markers=marker_views(p)
+  local function named(name)
+    local matches={}
+    for _,marker in ipairs(markers) do
+      if marker.isRegion and marker.name:lower()==name then matches[#matches+1]=marker end
+    end
+    return matches
+  end
+  local matches=named(wanted)
+  local occurrence=query.occurrence
+  if #matches==0 and not occurrence then
+    local base,n=wanted:match("^(.-)%s+(%d+)$")
+    if base then matches=named(base); occurrence=tonumber(n) end
+  end
+  assert(#matches>0,"No region with that name; read /markers")
+  assert(#matches==1 or occurrence,"Ambiguous region name; supply its one-based occurrence")
+  return assert(matches[num(occurrence or 1,1,2048,true)],"Region occurrence not found")
+end
+
+local function session_track_page(p,scope,offset,limit,query)
   num(offset,0,100000,true)
   num(limit,1,200,true)
   local count,get_track=reaper.CountTracks,reaper.GetTrack
@@ -253,7 +298,18 @@ local function session_track_page(p,scope,offset,limit)
     count,get_track=reaper.CountSelectedTracks,reaper.GetSelectedTrack
   end
   local total=count(p)
+  local region=query and find_region(p,query)
+  if region then
+    region.startEffectiveBpm=reaper.TimeMap2_GetDividedBpmAtTime(p,region.startSeconds)
+    region.tempoChanges={__array=true}
+    for _,point in ipairs(tempo_map(p).markers) do
+      if point.timeSeconds>=region.startSeconds and point.timeSeconds<region.endSeconds then
+        region.tempoChanges[#region.tempoChanges+1]=point
+      end
+    end
+  end
   local tracks={__array=true}
+  local scanned,matched=0,0
   for i=offset,math.min(total,offset+limit)-1 do
     local track=get_track(p,i)
     local view=track_view(track)
@@ -261,19 +317,41 @@ local function session_track_page(p,scope,offset,limit)
     view.selected=reaper.IsTrackSelected(track)
     view.sendCount=reaper.GetTrackNumSends(track,0)
     view.receiveCount=reaper.GetTrackNumSends(track,-1)
+    if region then
+      matched=matched+view.sendCount+view.receiveCount+view.fxCount
+      assert(matched<=2048,"Region detail limit; request a smaller track page")
+      view.sends=track_routes(track,0)
+      view.receives=track_routes(track,-1)
+      view.fx=track_fx_views(track)
+      view.items={__array=true}
+      scanned=scanned+view.itemCount
+      assert(scanned<=65536,"Region item scan limit; request a smaller track page")
+      for j=0,view.itemCount-1 do
+        local item=reaper.GetTrackMediaItem(track,j)
+        local pos=reaper.GetMediaItemInfo_Value(item,"D_POSITION")
+        local length=reaper.GetMediaItemInfo_Value(item,"D_LENGTH")
+        if length>0 and pos<region.endSeconds and pos+length>region.startSeconds then
+          matched=matched+1
+          assert(matched<=2048,"Region item limit; request a smaller track page")
+          local detail=item_view(p,item)
+          detail.index=j
+          view.items[#view.items+1]=detail
+        end
+      end
+    end
     tracks[#tracks+1]=view
   end
   local start,finish=reaper.GetSet_LoopTimeRange2(p,false,false,0,0,false)
   local _,project,revision=current()
-  return {total=total,offset=offset,items=tracks,project=project,revision=revision,
+  return {total=total,offset=offset,items=tracks,project=project,revision=revision,region=region,
     timeSelection={startSeconds=start,endSeconds=finish,
       startBeat=reaper.TimeMap2_timeToQN(p,start),endBeat=reaper.TimeMap2_timeToQN(p,finish)}}
 end
 
-local function get_value(p, object_path)
+local function get_value(p, object_path, region)
   local scope,first,size=object_path:match("^/project/session/([a-z_]+)/page/(%d+)/(%d+)$")
   if scope=="tracks" or scope=="selected_tracks" then
-    return session_track_page(p,scope,tonumber(first),tonumber(size))
+    return session_track_page(p,scope,tonumber(first),tonumber(size),region)
   end
   -- /tracks/{GUID}/... addresses the same objects as /tracks/<index>/...
   local guid,rest=object_path:match("^/tracks/({[%x%-]+})(.*)$")
@@ -367,18 +445,8 @@ local function get_value(p, object_path)
   if not index then index=object_path:match("^/tracks/(%d+)$") end
   assert(index,"Unsupported live path")
   local t=reaper.GetTrack(p,tonumber(index)); assert(t,"Track not found")
-  if field=="sends" then
-    local sends={__array=true}
-    local count=reaper.GetTrackNumSends(t,0)
-    assert(count<=256,"Too many sends")
-    for i=0,count-1 do
-      local function get(key) return reaper.GetTrackSendInfo_Value(t,0,i,key) end
-      local dest=get("P_DESTTRACK")
-      sends[#sends+1]={index=i,destinationGuid=reaper.GetTrackGUID(dest),sourceChannel=get("I_SRCCHAN"),
-        destinationChannel=get("I_DSTCHAN"),gain=get("D_VOL"),mode=get("I_SENDMODE"),midiFlags=get("I_MIDIFLAGS")}
-    end
-    return sends
-  end
+  if field=="sends" then return track_routes(t,0) end
+  if field=="receives" then return track_routes(t,-1) end
   if field=="notes" then
     -- Every MIDI note on the track, across its items, as project beats.
     local notes={__array=true}
@@ -409,14 +477,7 @@ local function get_value(p, object_path)
     end
     return items
   end
-  if field=="fx" then
-    local fx={__array=true}; assert(reaper.TrackFX_GetCount(t)<=128,"FX limit exceeded")
-    for i=0,reaper.TrackFX_GetCount(t)-1 do
-      local _,name=reaper.TrackFX_GetFXName(t,i)
-      fx[#fx+1]={index=i,name=name,guid=reaper.TrackFX_GetFXGUID(t,i),enabled=reaper.TrackFX_GetEnabled(t,i),parameterCount=reaper.TrackFX_GetNumParams(t,i)}
-    end
-    return fx
-  end
+  if field=="fx" then return track_fx_views(t) end
   local view=track_view(t)
   if field then assert(view[field]~=nil,"Unsupported live track field"); return view[field] end
   return view
@@ -1200,7 +1261,51 @@ end
 -- All steps share one undo block. A failed step undoes the earlier ones, so
 -- the project is left as it was read. dryRun validates each step against the
 -- current project only; a step that depends on an earlier step reports why.
-local batch_count=0
+local batch_count,batch_undo=0,nil
+define("live_revert_batch",{},function(p,a,result)
+  local _,project,revision=current()
+  assert(batch_undo and batch_undo.token==a.undoToken and batch_undo.project==project and
+    batch_undo.revision==revision and reaper.Undo_CanUndo2(p)==batch_undo.label,"Batch is no longer the current undo step")
+  return function()
+    assert(reaper.Undo_DoUndo2(p)~=0,"REAPER could not undo batch")
+    batch_undo=nil
+  end
+end)
+
+-- A new bus has no native GUID until insertion. Verify its proposed topology
+-- without creating temporary tracks or touching the user's undo history.
+local function bus_plan(p,steps)
+  local dependent=false
+  for _,s in ipairs(steps) do
+    if s.args and s.args.destinationFromStep then dependent=true end
+  end
+  if not dependent then return end
+  assert(steps[1].action=="live_add_track","The first step must append the bus")
+  local bus={action="live_add_track",valid=true,name=text(steps[1].args.name,"Invalid bus name")}
+  handlers.live_add_track.fn(p,steps[1].args,bus)
+  if bus.index>0 then
+    local last=reaper.GetTrack(p,bus.index-1)
+    assert(reaper.GetTrackDepth(last)+reaper.GetMediaTrackInfo_Value(last,"I_FOLDERDEPTH")<=0,
+      "Cannot preview an appended bus inside an unclosed folder")
+  end
+  local planned={__array=true,bus}
+  local seen={}
+  for i=2,#steps do
+    local s=steps[i]
+    local a=s.args
+    assert(s.action=="live_add_send" and a.destinationFromStep==1,"Use an appended bus followed by its sends")
+    local src,index=resolve_track(p,a.source,"Source not found")
+    local guid=reaper.GetTrackGUID(src)
+    assert(guid==a.sourceGuid,"Source identity changed")
+    assert(a.pair=="1/2" or a.pair=="3/4","Unknown destination pair")
+    local key=guid..a.pair
+    assert(not seen[key],"Duplicate planned send")
+    seen[key]=true
+    planned[i]={action=s.action,valid=true,source=index,sourceGuid=guid,destination=bus.index,
+      destinationFromStep=1,pair=a.pair,gainDb=num(a.gainDb,-150,12),mode="post-fader",midi=false}
+  end
+  return planned
+end
 local function batch(p,req)
   local steps,dry=req.steps,req.dryRun==true
   assert(type(steps)=="table" and #steps>=1 and #steps<=MAX_BATCH,"Batch requires 1-"..MAX_BATCH.." steps")
@@ -1212,7 +1317,11 @@ local function batch(p,req)
   end
   local results={__array=true}
   local result={dryRun=dry,action="batch",steps=results}
-  if dry then
+  local planned=bus_plan(p,steps)
+  if dry and planned then
+    result.valid=true
+    result.steps=planned
+  elseif dry then
     result.valid=true
     for i,s in ipairs(steps) do
       local r={action=s.action}
@@ -1228,7 +1337,14 @@ local function batch(p,req)
     reaper.Undo_BeginBlock2(p)
     for i,s in ipairs(steps) do
       local r={action=s.action}
-      local ok,err=pcall(function() handlers[s.action].fn(p,s.args or {},r,{label=label,dry=false,batch=true})() end)
+      local ok,err=pcall(function()
+        local args=s.args or {}
+        if planned and i>1 then
+          args.destination=results[1].index
+          args.destinationGuid=results[1].track.guid
+        end
+        handlers[s.action].fn(p,args,r,{label=label,dry=false,batch=true})()
+      end)
       if not ok then failed,failure=i,clean(err);break end
       results[i]=r
     end
@@ -1247,6 +1363,10 @@ local function batch(p,req)
     result.undoLabel=label
   end
   local _,identity,revision=current();result.project=identity;result.revision=revision
+  if not dry and reaper.Undo_CanUndo2(p)==result.undoLabel then
+    result.undoToken=session..":batch:"..batch_count
+    batch_undo={token=result.undoToken,project=identity,revision=revision,label=result.undoLabel}
+  end
   return result
 end
 
@@ -1257,7 +1377,7 @@ local function execute(req)
   local op=req.op
   if op=="ping" then return {protocol=PROTOCOL,project=identity,revision=revision,writes=writes_enabled(),
     limits={requestBytes=MAX_REQUEST,events=MAX_EVENTS,batchSteps=MAX_BATCH}} end
-  if op=="get" then return {project=identity,revision=revision,value=get_value(p,text(req.path,"Invalid path",512))} end
+  if op=="get" then return {project=identity,revision=revision,value=get_value(p,text(req.path,"Invalid path",512),req.region)} end
   assert(op=="call" or op=="batch","Unsupported operation")
   assert(writes_enabled(),"Bridge writes disabled")
   assert(req.project==identity,"Project changed or bridge restarted; read again")

@@ -135,6 +135,7 @@ export const musicSchemas = {
     }),
 };
 const batchSchema = z.object({
+  previewToken: z.string().uuid().optional().describe("Apply the exact steps and project revision returned by dryRun. Required for destinationFromStep."),
   steps: z.array(z.object({
     capability: z.string().min(1).max(100),
     args: z.unknown(),
@@ -144,6 +145,7 @@ const itemRef = { track, item: editIndex, itemGuid: text };
 const markerRef = { id: z.number().int().min(0).max(2147483647), isRegion: z.boolean().default(false) };
 // Arrangement capabilities: transport, markers and regions, tempo map, items and track removal.
 export const arrangeSchemas = {
+  live_revert_batch: z.object({ undoToken: text }).strict(),
   live_add_gain_ride: z.object({
     track: z.string().regex(/^\{[a-fA-F0-9-]+\}$/),
     rideId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
@@ -228,6 +230,7 @@ export const arrangeSchemas = {
   }),
 };
 const arrangeDescriptions: Record<keyof typeof arrangeSchemas, string> = {
+  live_revert_batch: "Undo one applied batch using its token, only while that batch is still the current native undo step.",
   live_add_gain_ride: "Append a dedicated stereo gain effect with linear dB automation. Positions use seconds, quarter notes or zero-based fractional bars. Start and end at unity. Use a unique rideId and a track GUID. Existing fader automation and pre-FX sends are unaffected.",
   live_transport: "Control playback: play, stop, pause, seek (beat) or set_loop (enabled and/or startBeat with endBeat). Read /project/transport for state. Not a project edit: no undo step and not allowed in live_batch. Refused while REAPER is recording; recording is not controlled by this server.",
   live_add_marker: "Add a marker at beat, or a region when endBeat is given. Returns its id. Read /markers to list them.",
@@ -252,7 +255,7 @@ const baseCapabilities = Object.entries({...musicSchemas, live_batch: batchSchem
     modes: ["live"],
     description:
       name === "live_batch"
-        ? "Run 1-64 live edit capabilities as one transaction and one native undo step. Each step is {capability, args} using that capability's own schema. If any step fails, the earlier steps are undone and the project is left as read. A new track takes the next free index, so later steps can address it. dryRun validates every step against the current project only, so a step that depends on an earlier one reports an error there. Not allowed: live_batch, live_revert_fx_edit, live_transport, live_compose_piece, live_write_part (the last two are already one undo step)."
+        ? "Run 1-64 live edit capabilities as one transaction and one native undo step. Each step is {capability, args} using that capability's own schema. If any step fails, the earlier steps are undone and the project is left as read. A new track takes the next free index, so later steps can address it. For a new parallel bus, append one live_add_track then one or more live_add_send steps with {source, sourceGuid, destinationFromStep: 1, pair, gainDb}. Preview with dryRun, then apply identical steps with the previewToken. Other step types validate against existing state. Not allowed: live_batch, live_revert_fx_edit, live_transport, live_compose_piece, live_write_part (the last two are already one undo step)."
         : name === "live_edit_fx_envelope_point"
         ? "Adjust one existing interior FX automation point. Read the parameter's /envelope first. Preserves its time and adjacent anchors; supports linear/square segments on unscaled 0-1 controls."
         : name === "live_add_send"
@@ -427,12 +430,18 @@ export async function runMusic(
     return { dryRun: false, ...built.summary, editSteps: prepared.length, undoLabel: applied.undoLabel, project: applied.project, revision: applied.revision };
   }
   if (capability === "live_batch") {
-    const { steps } = batchSchema.parse(raw);
+    const { steps, previewToken } = batchSchema.parse(raw);
     const prepared = [];
     for (const [i, step] of steps.entries()) {
       if (["live_batch", "live_revert_fx_edit", "live_transport", "live_compose_piece", "live_write_part", "live_auto_mix", "live_build_dj_set", "dj_analyze_tracks", "live_lint_arrangement", "live_apply_groove"].includes(step.capability))
         throw new ToolError("invalid_input", `Step ${i + 1}: ${step.capability} cannot run in a batch`);
       try {
+        if (step.capability === "live_add_send" && step.args && typeof step.args === "object" && "destinationFromStep" in step.args) {
+          const args = musicSchemas.live_add_send.omit({destination:true, destinationGuid:true})
+            .extend({destinationFromStep:z.number().int().positive().max(64)}).parse(step.args);
+          prepared.push({action:step.capability,args});
+          continue;
+        }
         prepared.push({ action: step.capability, args: await prepare(step.capability, step.args, workspace) });
       } catch (error) {
         if (error instanceof ToolError) throw new ToolError(error.code, `Step ${i + 1} (${step.capability}): ${error.message}`);
@@ -441,7 +450,7 @@ export async function runMusic(
         throw error;
       }
     }
-    return bridge.batch(prepared, dry);
+    return bridge.batch(prepared, dry, previewToken);
   }
   return bridge.mutate(capability, await prepare(capability, raw, workspace), dry);
 }

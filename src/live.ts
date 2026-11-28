@@ -27,6 +27,7 @@ const replySchema = z.object({
 export class LiveBridge {
   private queue: Promise<unknown> = Promise.resolve();
   private context?: { project: string; revision: number };
+  private preview?: { token: string; steps: string; project: string; revision: number };
   constructor(
     public directory: string,
     public timeoutMs = 10000,
@@ -114,14 +115,14 @@ export class LiveBridge {
   async available(): Promise<boolean> {
     return heartbeat(this.directory);
   }
-  async get(objectPath: string): Promise<unknown> {
-    const snapshot = await this.request("get", { path: objectPath });
+  async get(objectPath: string, region?: {name: string; occurrence?: number}): Promise<unknown> {
+    const snapshot = await this.request("get", { path: objectPath, region });
     this.context = { project: snapshot.project, revision: snapshot.revision };
     return snapshot.value;
   }
-  async list(objectPath: string, offset: number, limit: number): Promise<unknown> {
+  async list(objectPath: string, offset: number, limit: number, region?: {name: string; occurrence?: number}): Promise<unknown> {
     if (objectPath === "/project/session/tracks" || objectPath === "/project/session/selected_tracks")
-      return this.get(`${objectPath}/page/${offset}/${limit}`);
+      return this.get(`${objectPath}/page/${offset}/${limit}`, region);
     if (/^\/tracks\/[^/]+\/fx\/\d+\/parameters$/.test(objectPath))
       return this.get(`${objectPath}/page/${offset}/${limit}`);
     const all = await this.get(objectPath);
@@ -154,13 +155,29 @@ export class LiveBridge {
   async batch(
     steps: { action: string; args: Record<string, unknown> }[],
     dryRun: boolean,
+    previewToken?: string,
   ): Promise<any> {
+    let state = this.guard();
+    if (previewToken) {
+      const preview = this.preview;
+      if (dryRun || !preview || preview.token !== previewToken || preview.steps !== JSON.stringify(steps))
+        throw new ToolError("invalid_preview", "Preview these steps again before applying");
+      state = {project: preview.project, revision: preview.revision};
+    } else if (!dryRun && steps.some(step => step.args.destinationFromStep !== undefined)) {
+      throw new ToolError("preview_required", "Preview the bus and send before applying");
+    }
     const result = await this.request(
       "batch",
-      { ...this.guard(), steps, dryRun },
+      { ...state, steps, dryRun },
       60000,
     );
     this.context = { project: result.project, revision: result.revision };
+    if (dryRun && result.valid) {
+      result.previewToken = randomUUID();
+      this.preview = {...this.context, token: result.previewToken, steps: JSON.stringify(steps)};
+    } else {
+      this.preview = undefined;
+    }
     return result;
   }
   async set(

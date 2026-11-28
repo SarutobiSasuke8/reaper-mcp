@@ -1,0 +1,265 @@
+{
+  "fixtureSha256": "818ba078a5026a18ef1e12f081173ee9fa2cfa17a1099d2504351bbba8002226",
+  "trials": [
+    {
+      "server": "ours",
+      "calls": [
+        {
+          "tool": "reaper_list",
+          "ms": 49.6
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 46.0
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 48.9
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 63.7
+        }
+      ],
+      "mcpMs": 208.2,
+      "nativePreview": true,
+      "midiFlags": 31
+    },
+    {
+      "server": "TwelveTake",
+      "calls": [
+        {
+          "tool": "get_project_summary",
+          "ms": 108.4
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 31.9
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 31.6
+        },
+        {
+          "tool": "create_bus",
+          "ms": 92.2
+        },
+        {
+          "tool": "undo",
+          "ms": 75.7
+        }
+      ],
+      "mcpMs": 339.8,
+      "nativePreview": false,
+      "midiFlags": 0
+    },
+    {
+      "server": "TwelveTake",
+      "calls": [
+        {
+          "tool": "get_project_summary",
+          "ms": 32.0
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 30.1
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 30.3
+        },
+        {
+          "tool": "create_bus",
+          "ms": 94.5
+        },
+        {
+          "tool": "undo",
+          "ms": 63.2
+        }
+      ],
+      "mcpMs": 250.1,
+      "nativePreview": false,
+      "midiFlags": 0
+    },
+    {
+      "server": "ours",
+      "calls": [
+        {
+          "tool": "reaper_list",
+          "ms": 47.5
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 48.3
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 63.1
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 61.7
+        }
+      ],
+      "mcpMs": 220.6,
+      "nativePreview": true,
+      "midiFlags": 31
+    },
+    {
+      "server": "ours",
+      "calls": [
+        {
+          "tool": "reaper_list",
+          "ms": 32.1
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 46.4
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 65.0
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 63.5
+        }
+      ],
+      "mcpMs": 207.0,
+      "nativePreview": true,
+      "midiFlags": 31
+    },
+    {
+      "server": "TwelveTake",
+      "calls": [
+        {
+          "tool": "get_project_summary",
+          "ms": 31.7
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 30.3
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 31.6
+        },
+        {
+          "tool": "create_bus",
+          "ms": 94.7
+        },
+        {
+          "tool": "undo",
+          "ms": 61.2
+        }
+      ],
+      "mcpMs": 249.5,
+      "nativePreview": false,
+      "midiFlags": 0
+    },
+    {
+      "server": "TwelveTake",
+      "calls": [
+        {
+          "tool": "get_project_summary",
+          "ms": 33.9
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 30.6
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 30.7
+        },
+        {
+          "tool": "create_bus",
+          "ms": 94.3
+        },
+        {
+          "tool": "undo",
+          "ms": 63.0
+        }
+      ],
+      "mcpMs": 252.5,
+      "nativePreview": false,
+      "midiFlags": 0
+    },
+    {
+      "server": "ours",
+      "calls": [
+        {
+          "tool": "reaper_list",
+          "ms": 62.9
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 63.2
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 63.4
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 62.9
+        }
+      ],
+      "mcpMs": 252.4,
+      "nativePreview": true,
+      "midiFlags": 31
+    },
+    {
+      "server": "ours",
+      "calls": [
+        {
+          "tool": "reaper_list",
+          "ms": 63.5
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 61.7
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 62.7
+        },
+        {
+          "tool": "reaper_run",
+          "ms": 62.4
+        }
+      ],
+      "mcpMs": 250.3,
+      "nativePreview": true,
+      "midiFlags": 31
+    },
+    {
+      "server": "TwelveTake",
+      "calls": [
+        {
+          "tool": "get_project_summary",
+          "ms": 34.3
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 59.1
+        },
+        {
+          "tool": "get_track_items",
+          "ms": 62.4
+        },
+        {
+          "tool": "create_bus",
+          "ms": 95.1
+        },
+        {
+          "tool": "undo",
+          "ms": 62.8
+        }
+      ],
+      "mcpMs": 313.7,
+      "nativePreview": false,
+      "midiFlags": 0
+    }
+  ]
+}

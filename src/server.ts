@@ -2,6 +2,7 @@ import { variations, planLeadVariations } from "./lead-variations.js";
 import { auditionRevision, fxAuditionCapability, revisionCapability } from "./revision.js";
 import { probeCapability, probeInstrument } from "./instrument-probe.js";
 import { startJobCapability, controlJobCapability, startRenderJob, controlRenderJob, jobStatus, listJobs } from "./render-job.js";
+import { passageCapability, inspectPassage } from "./passage.js";
 import { candidateCapability, forkSavedProject } from "./candidate.js";
 import { capabilityCatalogue } from "./contract.js";
 import { verifyAuditionCapability, verifyAuditionRender, verifyReopenedProject, selectAuditionCapability, selectAuditionRender, auditionCapability, createAudition } from "./audition.js";
@@ -270,6 +271,9 @@ export async function call(
     } else if (name === "reaper_run" && args.capability === candidateCapability.name) {
       if (!service.enabled.has("editing")) throw new ToolError("toolset_disabled", "Enable the editing toolset first");
       value = await forkSavedProject(service.workspace, candidateCapability.schema.parse(args.args), args.dryRun as boolean);
+    } else if (name==="reaper_run" && args.capability===passageCapability.name) {
+      if(!service.enabled.has("editing")) throw new ToolError("toolset_disabled","Enable editing first");
+      value=await inspectPassage(service.workspace,passageCapability.schema.parse(args.args),Boolean(args.dryRun));
     } else if (name === "reaper_run" && args.capability === auditionCapability.name) {
       if (!service.enabled.has("editing")) throw new ToolError("toolset_disabled", "Enable the editing toolset first");
       value = await createAudition(service.workspace, auditionCapability.schema.parse(args.args), args.dryRun as boolean);

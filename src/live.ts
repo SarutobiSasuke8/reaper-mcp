@@ -142,11 +142,12 @@ export class LiveBridge {
     action: string,
     args: Record<string, unknown>,
     dryRun: boolean,
+    timeoutMs = 60000,
   ): Promise<any> {
     const result = await this.request(
       "call",
       { ...this.guard(), action, args, dryRun },
-      60000,
+      timeoutMs,
     );
     this.context = { project: result.project, revision: result.revision };
     return result;

@@ -240,7 +240,7 @@ export async function call(
       }
     } else if (name==="reaper_run" && args.capability===variations.name) {
       if (!service.enabled.has("editing")) throw new ToolError("toolset_disabled","Enable the editing toolset first");
-      value = await planLeadVariations(variations.schema.parse(args.args),selected === "live" ? service.live : undefined);
+      value = await planLeadVariations(variations.schema.parse(args.args),selected === "live" ? service.live : undefined,service.workspace);
     } else if (name==="reaper_run" && (args.capability===revisionCapability.name || args.capability===fxAuditionCapability.name)) {
       if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
       const recipe = args.capability===fxAuditionCapability.name ? fxAuditionCapability : revisionCapability;

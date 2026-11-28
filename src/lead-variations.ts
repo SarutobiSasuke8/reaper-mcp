@@ -3,6 +3,9 @@ import { ToolError } from "./errors.js";
 
 import { TRACK_GUID, type LiveBridge } from "./live.js";
 
+import type { Workspace } from "./workspace.js";
+import { grooveSchema, measureGroove, phraseAgainstGroove } from "./groove-phrasing.js";
+
 const note = z.object({
   beat: z.number().nonnegative(), duration: z.number().positive(),
   pitch: z.number().int().min(0).max(127), velocity: z.number().int().min(1).max(127).default(96),
@@ -11,6 +14,7 @@ const note = z.object({
 const fromNotes = z.object({
     motif: z.array(note).min(2).max(64), phraseBeats: z.number().positive().max(64),
     phrases: z.number().int().min(1).max(16).default(1), preserveNotes: z.number().int().min(0).max(63).default(1),
+    groove: grooveSchema.optional().describe("Straight fixed-tempo passage from aligned workspace kick/drum and bass WAVs. Produces bass doubles, gap answers and a final beat of space per phrase."),
     timing: z.enum(["develop","follow_motif"]).default("develop").describe("Use follow_motif to retain source attacks in all three answers without adding subdivisions"),
     tonic: z.number().int().min(0).max(11), scale: z.enum(["minor","phrygian","dorian","major"]),
   }).strict();
@@ -61,8 +65,8 @@ export function generateVariations(args: z.infer<typeof fromNotes>) {
   });
 }
 
-export async function planLeadVariations(args: z.infer<typeof variations.schema>, bridge?: LiveBridge) {
-  if ("motif" in args) return generateVariations(args);
+async function resolveMotif(args: z.infer<typeof variations.schema>, bridge?: LiveBridge) {
+  if ("motif" in args) return args;
   if (!bridge) throw new ToolError("unsupported_offline","Reading a take requires live mode");
   const {source,...settings}=args;
   const path=`/tracks/${source.trackGuid}/items/${source.item}`;
@@ -78,5 +82,16 @@ export async function planLeadVariations(args: z.infer<typeof variations.schema>
     pitch:n.pitch,velocity:n.velocity,channel:n.channel,beat:Math.max(0,n.startBeat-start),
     duration:Math.min(end,n.endBeat)-Math.max(start,n.startBeat),
   }));
-  return generateVariations(fromNotes.parse({...settings,motif}));
+  return fromNotes.parse({...settings,motif});
+}
+
+export async function planLeadVariations(args:z.infer<typeof variations.schema>,bridge?:LiveBridge,workspace?:Workspace){
+  const input=await resolveMotif(args,bridge);
+  if(!input.groove) return generateVariations(input);
+  if(!workspace) throw new ToolError("workspace_required","Provide a workspace for the groove stems");
+  if(!Number.isInteger(input.phraseBeats) || input.phraseBeats<=1)
+    throw new ToolError("invalid_section","Use a whole number of beats greater than one for each groove phrase");
+  const parts=generateVariations({...input,timing:"follow_motif",phrases:input.phrases});
+  const groove=await measureGroove(workspace,input.groove,input.phrases*input.phraseBeats);
+  return phraseAgainstGroove(parts,groove,input.phraseBeats,input.preserveNotes);
 }

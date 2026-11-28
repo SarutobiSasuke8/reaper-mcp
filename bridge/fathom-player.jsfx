@@ -1,0 +1,62 @@
+desc:Fathom Atelier sampled voice
+slider1:0<-50,50,0.1>Fine tune (cents)
+slider2:20000<100,20000,1:log>Low-pass (Hz)
+slider3:0<0,12,0.1>Drive (dB)
+in_pin:none
+out_pin:Left
+out_pin:Right
+
+@init
+// Export substitutes a generated atlas filename and the original release time.
+handle=file_open("ATLAS_FILE");
+handle>=0 ? (
+  file_riff(handle,channels,rate);
+  length=file_avail(handle);
+  file_mem(handle,0,length);
+  file_close(handle);
+);
+voices=length+8; events=voices+16*8; poly=16;
+slotFrames=48000; firstRoot=36; lastRoot=96;
+releaseFactor=exp(-6/max(1,RELEASE_SECONDS*srate));
+@slider
+tuning=2^(slider1/1200);
+lp=1-exp(-2*$pi*slider2/srate);
+drive=10^(slider3/20);
+@block
+count=0; readEvent=0; clock=0;
+while(midirecv(offset,msg,key,velocity))(
+  count<8192 ? (
+    m=events+count*4;
+    m[0]=offset; m[1]=msg; m[2]=key; m[3]=velocity; count+=1;
+  );
+);
+@sample
+while(readEvent<count && (events+readEvent*4)[0]<=clock)(
+  m=events+readEvent*4; status=m[1]&240; channel=m[1]&15; key=m[2]; velocity=m[3];
+  status==144 && velocity>0 ? (
+    v=voices+nextVoice*8; nextVoice=(nextVoice+1)%poly;
+    root=min(lastRoot,max(firstRoot,firstRoot+3*floor((key-firstRoot)/3+.5)));
+    v[0]=1; v[1]=(root-firstRoot)/3*slotFrames; v[2]=0;
+    v[3]=2^((key-root)/12)*rate/srate; v[4]=(velocity/110)^1.15;
+    v[5]=key; v[6]=channel; v[7]=0;
+  ) : status==128 || (status==144 && velocity==0) ? (
+    v=voices; loop(poly,v[0] && v[5]==key && v[6]==channel ? v[7]=1; v+=8;);
+  ) : status==176 && (key==123 || key==120) ? (
+    v=voices; loop(poly,v[6]==channel ? v[7]=1; v+=8;);
+  );
+  readEvent+=1;
+);
+clock+=1; sum=0; v=voices;
+loop(poly,
+  v[0] ? (
+    pos=v[2]; idx=v[1]+floor(pos); frac=pos-floor(pos);
+    sum+=(idx[0]+(idx[1]-idx[0])*frac)*v[4]*min(1,(slotFrames-pos)/96);
+    v[2]+=v[3]*tuning;
+    v[7] ? v[4]*=releaseFactor;
+    v[2]>=slotFrames-1 || v[4]<.00003 ? v[0]=0;
+  );
+  v+=8;
+);
+filtered+=lp*(sum-filtered);
+x=filtered*drive;
+spl0=spl1=slider3>0 ? x/(1+abs(x)) : filtered;

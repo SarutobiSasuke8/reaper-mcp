@@ -45,6 +45,7 @@
     "scripts/fx-audition-check.mjs",
     "scripts/passage-check.mjs",
     "scripts/phrase-check.mjs",
+    "scripts/fathom-check.mjs",
     "scripts/routing-fixture.mjs"
   ],
   "scripts": {

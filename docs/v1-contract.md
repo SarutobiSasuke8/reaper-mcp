@@ -115,3 +115,7 @@ For recorded rhythm parts, supply aligned `spec.groove.kickFile`, `bassFile`, `b
 Each project contains editable lead, counterline and accompaniment MIDI, plus the backing when supplied. The included JSFX has pluck, mono and strings profiles. Choose one with `spec.profile` or set individual profiles with `spec.voices`, for example `{"A":"mono","B":"pluck","C":"strings"}`. Tone applies to the lead track for the whole passage. Keep the exported Effects directory and backing beside the RPP. To use an installed instrument, pass `options.instrument.plugin` and optionally its preset name. The private REAPER instance must be able to resolve both. External patches determine how CC1 and pitch bends sound.
 
 Run `node scripts/phrase-check.mjs` after building for a native Windows audition and selection check. Add `--plugin` to exercise ReaSynth.
+
+## Fathom Atelier
+
+The experimental `fathom_arp_studio` capability designs editable arps and auditions Fathom patches and layers over the same backing. See the [Fathom Atelier workflow](fathom-atelier.md).

@@ -11,6 +11,7 @@ const note = z.object({
 const fromNotes = z.object({
     motif: z.array(note).min(2).max(64), phraseBeats: z.number().positive().max(64),
     phrases: z.number().int().min(1).max(16).default(1), preserveNotes: z.number().int().min(0).max(63).default(1),
+    timing: z.enum(["develop","follow_motif"]).default("develop").describe("Use follow_motif to retain source attacks in all three answers without adding subdivisions"),
     tonic: z.number().int().min(0).max(11), scale: z.enum(["minor","phrygian","dorian","major"]),
   }).strict();
 const fromTake = fromNotes.omit({motif:true}).extend({source:z.object({trackGuid:z.string().regex(new RegExp("^"+TRACK_GUID+"$")),item:z.number().int().nonnegative(),takeGuid:z.string().regex(new RegExp("^"+TRACK_GUID+"$"))}).strict()});
@@ -39,11 +40,15 @@ export function generateVariations(args: z.infer<typeof fromNotes>) {
         const degree=(delta:number)=>pitches[Math.max(0,Math.min(pitches.length-1,base+delta))]!;
         const space=(motif[i+1]?.beat ?? phraseBeats)-n.beat;
         if (style===0) {
-          const offset=j%2===0 ? Math.min(.25,space/3) : 0;
+          const offset=args.timing==="develop" && j%2===0 && space>=.5 ? .25 : 0;
           notes.push({...n,beat:beat+offset,duration:Math.min(n.duration,.70*(space-offset)),pitch:degree(-1-(j+phrase)%3)});
         } else if (style===1) {
           const rise=(j+phrase)%5;
-          const step=Math.min(.5,space/2);
+          if (args.timing==="follow_motif" || space<.5) {
+            notes.push({...n,beat,pitch:degree(rise)});
+            continue;
+          }
+          const step=space>=1 ? .5 : .25;
           notes.push({...n,beat,duration:.82*step,pitch:degree(rise)},
             {...n,beat:beat+step,duration:Math.min(n.duration,space-step)*.86,pitch:degree(rise+2),velocity:Math.max(1,n.velocity-9)});
         } else if (j%2===0) {

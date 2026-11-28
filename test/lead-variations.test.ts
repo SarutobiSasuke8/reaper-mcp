@@ -13,5 +13,7 @@ test("three bounded answers retain motif attacks and fit the requested scale",()
       assert.ok([0,2,3,5,7,8,10].includes(n.pitch%12));
     }
   }
+  const locked=generateVariations({...args,timing:"follow_motif"});
+  for(const part of locked) assert.ok(part.notes.every(n=>args.motif.some(m=>m.beat===n.beat%4)));
   assert.throws(()=>generateVariations({...args,phraseBeats:2}),/bounds/);
 });

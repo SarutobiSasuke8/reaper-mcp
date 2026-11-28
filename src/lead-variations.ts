@@ -18,7 +18,8 @@ const fromNotes = z.object({
     timing: z.enum(["develop","follow_motif"]).default("develop").describe("Use follow_motif to retain source attacks in all three answers without adding subdivisions"),
     tonic: z.number().int().min(0).max(11), scale: z.enum(["minor","phrygian","dorian","major"]),
   }).strict();
-const fromTake = fromNotes.omit({motif:true}).extend({source:z.object({trackGuid:z.string().regex(new RegExp("^"+TRACK_GUID+"$")),item:z.number().int().nonnegative(),takeGuid:z.string().regex(new RegExp("^"+TRACK_GUID+"$"))}).strict()});
+export const takeSource=z.object({trackGuid:z.string().regex(new RegExp("^"+TRACK_GUID+"$")),item:z.number().int().nonnegative(),takeGuid:z.string().regex(new RegExp("^"+TRACK_GUID+"$"))}).strict();
+const fromTake=fromNotes.omit({motif:true}).extend({source:takeSource});
 export const variations = {
   name: "generate_lead_variations", toolset: "editing", modes: ["offline", "live"],
   description: "Develop a monophonic MIDI motif into three editable lead parts: descending syncopation, ascending runs and a spacious answer. Notes use clip-relative quarter-note beats. Supply motif notes directly or read an existing live item using source {trackGuid,item,takeGuid}. Each result can be inserted with live_insert_midi by adding track and startBeat. preserveNotes locks the opening of each phrase. tonic is a MIDI pitch class (C=0).",
@@ -65,10 +66,8 @@ export function generateVariations(args: z.infer<typeof fromNotes>) {
   });
 }
 
-async function resolveMotif(args: z.infer<typeof variations.schema>, bridge?: LiveBridge) {
-  if ("motif" in args) return args;
-  if (!bridge) throw new ToolError("unsupported_offline","Reading a take requires live mode");
-  const {source,...settings}=args;
+export async function readPhraseTake(source:z.infer<typeof takeSource>,bridge?:LiveBridge){
+  if(!bridge) throw new ToolError("unsupported_offline","Reading a take requires live mode");
   const path=`/tracks/${source.trackGuid}/items/${source.item}`;
   const item=await bridge.request("get",{path});
   if (!item.value.isMidi || item.value.looped || item.value.takeGuid!==source.takeGuid)
@@ -82,7 +81,12 @@ async function resolveMotif(args: z.infer<typeof variations.schema>, bridge?: Li
     pitch:n.pitch,velocity:n.velocity,channel:n.channel,beat:Math.max(0,n.startBeat-start),
     duration:Math.min(end,n.endBeat)-Math.max(start,n.startBeat),
   }));
-  return fromNotes.parse({...settings,motif});
+  return {motif,startBeat:start,project:item.project,revision:item.revision};
+}
+async function resolveMotif(args:z.infer<typeof variations.schema>,bridge?:LiveBridge){
+  if("motif" in args)return args;
+  const {source,...settings}=args;
+  return fromNotes.parse({...settings,motif:(await readPhraseTake(source,bridge)).motif});
 }
 
 export async function planLeadVariations(args:z.infer<typeof variations.schema>,bridge?:LiveBridge,workspace?:Workspace){

@@ -86,3 +86,32 @@ Enable editing and run `generate_lead_variations` to develop a monophonic MIDI p
 For a two-bar D Phrygian hook in 4/4, use `tonic: 2`, `scale: "phrygian"`, `phraseBeats: 8`, `phrases: 4` and `preserveNotes: 3`. The three results are a descending syncopated answer, an ascending run and a spacious sustained answer. Each carries its name, total length and editable notes. Pass an individual result to `live_insert_midi` with an instrument track and `startBeat`. Use the same start beat on separate tracks to audition in context. Mute the alternative lead tracks when keeping your choice.
 
 For kick-and-bass phrasing, add `groove` with workspace-relative `kickFile` and `bassFile` WAVs, fixed `bpm` and `startSeconds`. Supply aligned stems and a straight sixteenth-note pulse. The tool measures low-frequency attacks on the kick stem and audible bass intervals across the full passage. Bass Double selects bass attacks and doubles periodic notes in the lead register. Unresolved notes use the motif pitch. In the Gaps fits short answers between the detected bass and kick attacks. Leave a Beat plays off the kick and ends the MIDI phrase one beat early. The opening notes retain their original pitch, timing, velocity and duration on every repeat. Effect tails depend on the chosen instrument and routing.
+
+## Phrase workbench
+
+Enable the editing toolset and run `phrase_workbench` through `reaper_run`. Use `dryRun: false` to save a session, render audio or save a choice. Every edit writes a new workspace-relative session. Notes use quarter-note beats from the start of a fixed-tempo 4/4 passage.
+
+| Operation | Inputs and result |
+| --- | --- |
+| `compose` | Supply `spec` with a project identifier, BPM, bar count (2–32), tonic pitch class, scale, monophonic hook and its length in beats. Optional low/high MIDI pitches, landing pitch, final rest in beats and seed constrain the answer. Returns a session and three alternatives. |
+| `inspect` | Supply the session and optionally a choice (A, B or C). Read the notes, performance events and beat-by-beat kick, bass, harmony, occupied pitches and gaps. A favours bass attacks, B develops a rising run, C leaves more space. |
+| `rewrite` | Supply the session, base choice, inclusive one-based `firstBar` and `lastBar`, and optionally a new seed. Notes crossing an edit boundary stay intact. Use `borrow: {"rhythm":"A","contour":"B"}` to combine the timing of A with pitches sampled in order from B. The landing pitch takes precedence at the cadence. Space borrows rests and tone borrows the instrument profile. |
+| `continue` | Supply the session, base choice and complete longer spec, including any longer backing or stems. Match the original project identifier, tempo and hook. The original passage stays locked across all MIDI lanes. |
+| `measure_attack` | Supply an isolated patch-note WAV and its `noteOnSeconds`. The estimator finds the first two consecutive 2 ms windows above 12% of peak RMS within 500 ms. Supply its result as `spec.attackMs` or use `attackProbe` on compose. MIDI can move earlier up to the previous note and hook boundary. |
+| `audition` | Supply a session. Optional `options.baseline` adds the original variation generator. `options.companions` unmutes the counterline and accompaniment. The output contains anonymous, level-matched WAVs and a manifest. |
+| `verify` | Supply the manifest and blind label to reopen the candidate in private REAPER and compare every 24-bit stereo PCM sample against the original mix. Returns both PCM hashes. Instruments with random voices can produce different audio on each render. |
+| `prefer` | Supply the manifest and numeric blind label to reveal the original mix and editable RPP. Save an optional listening reason and optional donor choices by dimension. Pass the returned preference path to the next compose in the same project. By default it reuses the chosen contour and instrument profile. The reason is stored for the caller to interpret. |
+
+A minimal compose request inside `reaper_run.args`:
+
+```json
+{"operation":"compose","spec":{"project":"My drop","bpm":140,"bars":8,"tonic":2,"scale":"phrygian","hookBeats":8,"hook":[{"beat":0,"duration":0.5,"pitch":62},{"beat":3,"duration":0.25,"pitch":65},{"beat":6,"duration":0.75,"pitch":63}],"low":60,"high":81,"landingPitch":62,"finalRest":1}}
+```
+
+Add one chord symbol per bar or aligned `spec.midi` lanes named `kick`, `bass`, `harmony` and `other`. A complete major or minor MIDI triad gets a chord name. Otherwise inspect the observed pitch classes and evidence label. In live mode, `live.startBeat` anchors the passage in the project. Any of those four lanes and the hook can instead be read from an unlooped take via `live.<lane> = {trackGuid,item,takeGuid}`. These reads leave the live arrangement untouched.
+
+For recorded rhythm parts, supply aligned `spec.groove.kickFile`, `bassFile`, `bpm` and optional `startSeconds`. Detection assumes a straight sixteenth grid. Bass pitches carry periodicity confidence when resolved. Supply the full passage as `spec.backing` to hear every candidate over the same WAV starting at beat zero. With companions muted, the blind comparison isolates the lead change. The old generator baseline supports hooks of 2–64 notes repeated up to 16 times.
+
+Each project contains editable lead, counterline and accompaniment MIDI, plus the backing when supplied. The included JSFX has pluck, mono and strings profiles. Choose one with `spec.profile` or set individual profiles with `spec.voices`, for example `{"A":"mono","B":"pluck","C":"strings"}`. Tone applies to the lead track for the whole passage. Keep the exported Effects directory and backing beside the RPP. To use an installed instrument, pass `options.instrument.plugin` and optionally its preset name. The private REAPER instance must be able to resolve both. External patches determine how CC1 and pitch bends sound.
+
+Run `node scripts/phrase-check.mjs` after building for a native Windows audition and selection check. Add `--plugin` to exercise ReaSynth.

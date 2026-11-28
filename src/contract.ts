@@ -1,3 +1,4 @@
+import { phraseCapability } from "./phrase-workbench.js";
 import { variations } from "./lead-variations.js";
 import { fxAuditionCapability, revisionCapability } from "./revision.js";
 import { probeCapability } from "./instrument-probe.js";
@@ -13,6 +14,7 @@ import { lintCapability } from "./lint.js";
 import { grooveCapability } from "./groove.js";
 
 const groups: [string, "stable" | "experimental", string[]][] = [
+  ["test/phrase-workbench.test.ts", "experimental", ["phrase_workbench"]],
   ["test/lead-variations.test.ts", "experimental", ["generate_lead_variations"]],
   ["scripts/batch-check.mjs", "experimental", ["live_revert_batch"]],
   ["scripts/windows-release-check.mjs", "experimental", ["start_render_job","control_render_job","probe_instrument","audition_gain_ride"]],
@@ -35,7 +37,7 @@ const status = new Map(groups.flatMap(([acceptance, maturity, names]) =>
   names.map(name => [name, { acceptance, maturity }] as const)));
 
 export const capabilityCatalogue = [
-  variations, startJobCapability, controlJobCapability, probeCapability, revisionCapability, fxAuditionCapability,
+  phraseCapability, variations, startJobCapability, controlJobCapability, probeCapability, revisionCapability, fxAuditionCapability,
   ...capabilities.map(c => ({ ...c, modes: ["offline"] })),
   ...musicCapabilities, candidateCapability, auditionCapability, verifyAuditionCapability, selectAuditionCapability, autoMixCapability,
   djAnalyzeCapability, djBuildCapability, lintCapability, grooveCapability, passageCapability,

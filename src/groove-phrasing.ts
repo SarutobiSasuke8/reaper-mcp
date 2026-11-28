@@ -7,12 +7,12 @@ export const grooveSchema = z.object({
   kickFile:z.string().min(1), bassFile:z.string().min(1),
   bpm:z.number().min(40).max(300), startSeconds:z.number().nonnegative().default(0),
 }).strict();
-type Span = {beat:number; end:number; pitch?:number};
+type Span = {beat:number; end:number; pitch?:number; confidence?:number; onsetStrength?:number};
 type Note = {beat:number;duration:number;pitch:number;velocity:number;channel:number};
 type Part = {name:string;lengthBeats:number;notes:Note[]};
 
 // Use periodicity only when a bass pulse contains enough cycles to resolve a note.
-function bassPitch(samples:Float32Array,start:number,stop:number,rate:number):number|undefined {
+function bassPitch(samples:Float32Array,start:number,stop:number,rate:number):{pitch:number;confidence:number}|undefined {
   const stride=Math.max(1,Math.floor(rate/6000));
   const signal:number[]=[];
   for(let i=start;i<stop;i+=stride) signal.push(samples[i]!);
@@ -28,7 +28,7 @@ function bassPitch(samples:Float32Array,start:number,stop:number,rate:number):nu
     scores[lag]=xy/Math.sqrt(xx*yy || 1);
     const previous=scores[lag-1];
     if(previous!==undefined && previous>.88 && previous>scores[lag-2]! && previous>=scores[lag]!)
-      return Math.round(69+12*Math.log2(hz/(lag-1)/440));
+      return {pitch:Math.round(69+12*Math.log2(hz/(lag-1)/440)),confidence:Math.min(1,previous)};
   }
   return undefined;
 }
@@ -68,7 +68,7 @@ export function readPulse(audio:{sampleRate:number;channels:Float32Array[]}, bpm
     const next=origin+Math.round(onset*samplesPerBeat);
     const stop=Math.min(end,audio.channels[0]!.length,next+Math.round(Math.min(.25,(tail-i)/64)*samplesPerBeat));
     const pitch=kick?undefined:bassPitch(audio.channels[0]!, next, stop, audio.sampleRate);
-    hits.push({beat:onset,end:Math.min(beats,tail/64),pitch});
+    hits.push({beat:onset,end:Math.min(beats,tail/64),onsetStrength:attack/peak,...pitch});
   }
   if(!hits.length) throw new ToolError("groove_unresolved","No clear pulse found in the selected stem passage");
   return hits;

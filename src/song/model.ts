@@ -44,6 +44,10 @@ export const itemSchema = z.discriminatedUnion("kind", [
       ...itemBase,
       kind: z.literal("midi"),
       notes: z.array(noteSchema).max(100000),
+      expression: z.array(z.object({
+        tick, channel:z.number().int().min(0).max(15), kind:z.enum(["cc","bend"]),
+        data1:z.number().int().min(0).max(127),data2:z.number().int().min(0).max(127),
+      }).strict()).max(100000).optional(),
     })
     .strict(),
   z

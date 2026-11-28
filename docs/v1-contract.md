@@ -57,6 +57,16 @@ For an edit and audition in one request, preview `audition_gain_ride` with sourc
 
 The audition, selection and verification calls accept `mode: "offline"` with workspace writes enabled. The native steps launch their own REAPER instances. The bundled ReaSynth fixture exercises both choices and records the time to the parameter preview and the first pair of playable WAVs.
 
+## Inspect and audition a named passage
+
+Enable editing and call `inspect_audition_passage` through `reaper_run`. Supply a saved workspace RPP and a region name. Use `occurrence` (one-based) for repeated names. Inspection lists overlapping active takes with track and item mute states, solo flags and the region boundaries. An overlapping item can contain silence. Returns and folder buses can carry audio with no items of their own.
+
+For example, use `{"source":"session.rpp","region":"Drop","track":"Lead","effect":1}` with `dryRun: true`. The trace lists FX in order, explicit sends with channel mapping and send mode, parent or master outputs, and master FX. It includes configured muted sends and marks their state. Track and effect selectors accept an exact name, GUID or zero-based index. Duplicate names require an unambiguous selector. Supply the returned `sourceSha256` when applying to require the inspected saved revision.
+
+Apply with `dryRun: false` to render four aligned stereo WAVs at native session levels in a private REAPER instance. **Mix** is the saved full mix. **Solo** solos the target in place through its routing and master. **Before** and **after** capture channels 1/2 at the selected serial track processor, ahead of the track fader and downstream buses. Input instruments and feeding tracks remain available. Bypassed processors retain their saved state. Omit the effect for just mix and solo. Parallel FX chains require a different tap strategy and are rejected when requesting FX clips.
+
+Rendering starts at project zero to build effect and instrument history. The MCP extracts the named passage at 44.1 kHz, stereo, 24-bit PCM. It uses a saved RPP in either MCP mode. Unsaved edits must be saved to be included. The packed native acceptance renders a known two-processor chain, bus and separate backing track and checks the samples at all four listening points.
+
 ## Instrument readiness
 
 `probe_instrument` accepts a catalogue ID or a workspace-relative saved project and instrument track GUID or unique exact track name. A private REAPER instance loads the catalogue entry or copies just the saved track's instrument onto a fresh track. It plays the requested note on a zero-based MIDI channel with velocity, CC1 and CC11, saves a probe project, renders it and repeats the render in a newly started REAPER process. The report includes host FX/preset observations, two WAVs and note-window RMS levels. The default pass criterion is above −80 dBFS RMS in both renders. Silence identifies a failed test with those inputs. The result alone cannot distinguish an empty patch, channel assignment, sample-loading problem or a note outside the playable range. Track names are producer labels and a sampler may expose only a generic preset name.

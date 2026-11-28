@@ -43,6 +43,7 @@ export async function verifyMix(
     )
       throw invalid();
     let format = false,
+      dataOffset = 0,
       frames = 0,
       offset = 12;
     while (offset < size) {
@@ -65,6 +66,7 @@ export async function verifyMix(
       }
       if (name === "data") {
         if (!format || frames || !length || length % 6) throw invalid();
+        dataOffset = offset + 8;
         frames = length / 6;
       }
       offset += 8 + length + (length % 2);
@@ -79,7 +81,7 @@ export async function verifyMix(
       Math.min(Math.abs(frames - exact), Math.abs(frames - dialog)) > 1.01
     )
       throw invalid();
-    return { frames, sampleRate: 44100, channels: 2, bytes: size };
+    return { frames, dataOffset, sampleRate: 44100, channels: 2, bytes: size };
   } finally {
     await wav.close();
   }

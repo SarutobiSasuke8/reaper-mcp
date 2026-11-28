@@ -43,6 +43,7 @@
     "scripts/system-audio-check.mjs",
     "scripts/editing-check.mjs",
     "scripts/fx-audition-check.mjs",
+    "scripts/passage-check.mjs",
     "scripts/routing-fixture.mjs"
   ],
   "scripts": {

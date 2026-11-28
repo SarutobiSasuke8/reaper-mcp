@@ -252,7 +252,7 @@ local function track_routes(track,category)
   for i=0,count-1 do
     local function get(key) return reaper.GetTrackSendInfo_Value(track,category,i,key) end
     local route={index=i,sourceChannel=get("I_SRCCHAN"),destinationChannel=get("I_DSTCHAN"),
-      gain=get("D_VOL"),mode=get("I_SENDMODE"),midiFlags=get("I_MIDIFLAGS")}
+      gain=get("D_VOL"),muted=get("B_MUTE")~=0,mode=get("I_SENDMODE"),midiFlags=get("I_MIDIFLAGS")}
     if category==0 then route.destinationGuid=reaper.GetTrackGUID(get("P_DESTTRACK"))
     else route.sourceGuid=reaper.GetTrackGUID(get("P_SRCTRACK")) end
     routes[#routes+1]=route
@@ -320,6 +320,10 @@ local function session_track_page(p,scope,offset,limit,query)
     if region then
       matched=matched+view.sendCount+view.receiveCount+view.fxCount
       assert(matched<=2048,"Region detail limit; request a smaller track page")
+      local parent=reaper.GetParentTrack(track)
+      view.mainSend=reaper.GetMediaTrackInfo_Value(track,"B_MAINSEND")~=0
+      view.parentGuid=parent and reaper.GetTrackGUID(parent) or "master"
+      view.hardwareSendCount=reaper.GetTrackNumSends(track,1)
       view.sends=track_routes(track,0)
       view.receives=track_routes(track,-1)
       view.fx=track_fx_views(track)
@@ -334,6 +338,9 @@ local function session_track_page(p,scope,offset,limit,query)
           matched=matched+1
           assert(matched<=2048,"Region item limit; request a smaller track page")
           local detail=item_view(p,item)
+          local take=reaper.GetActiveTake(item)
+          detail.takeName=take and reaper.GetTakeName(take) or ""
+          detail.muted=reaper.GetMediaItemInfo_Value(item,"B_MUTE")~=0
           detail.index=j
           view.items[#view.items+1]=detail
         end
@@ -430,6 +437,7 @@ local function get_value(p, object_path, region)
     for i=0,count-1 do local ok,selected,muted,start,ending,channel,pitch,velocity=reaper.MIDI_GetNote(take,i);notes[#notes+1]={index=i,selected=selected,muted=muted,startBeat=reaper.MIDI_GetProjQNFromPPQPos(take,start),endBeat=reaper.MIDI_GetProjQNFromPPQPos(take,ending),channel=channel,pitch=pitch,velocity=velocity} end
     return notes
   end
+  if object_path=="/project/master/fx" then return track_fx_views(reaper.GetMasterTrack(p)) end
   if object_path=="/project/transport" then return transport_view(p) end
   if object_path=="/project/tempo_map" then return tempo_map(p) end
   if object_path=="/markers" then return marker_views(p) end
@@ -790,7 +798,70 @@ define("project_save",{},function(p,a,result)
   local f=assert(io.open(filename,"rb"),"Output reservation missing");local size=f:seek('end');f:close();assert(size==0,"Output exists")
   return function() reaper.Main_SaveProjectEx(p,filename,8) end
 end)
--- Writes a render-ready copy of the project without changing the user's render settings.
+-- This action is only for a disposable saved-session process. Render into its
+-- private directory, then discard all in-memory solo and FX changes on exit.
+define("passage_listen",{},function(p,a,result)
+  local folder=reaper.get_ini_file():match("^(.*)[/\\]private%.ini$")
+  local function canonical(v)return v:gsub("\\","/"):lower() end
+  assert(folder and canonical(root)==canonical(folder.."/bridge"),"Requires private saved session")
+  local t=resolve_track(p,a.track)
+  local fx=a.fx
+  if fx~=nil then
+    assert(reaper.TrackFX_GetFXGUID(t,fx)==a.fxGuid,"FX identity changed")
+    for i=0,reaper.TrackFX_GetCount(t)-1 do
+      local ok,val=reaper.TrackFX_GetNamedConfigParm(t,i,"parallel")
+      assert(not ok or (tonumber(val) or 0)==0,"FX taps require a serial track chain")
+    end
+  end
+  local finish=num(a.finish,0.000001,86400)
+  return function()
+    local function render(name,stem)
+      reaper.GetSetProjectInfo_String(p,"RENDER_FILE",folder,true)
+      reaper.GetSetProjectInfo_String(p,"RENDER_PATTERN",name,true)
+      reaper.GetSetProjectInfo_String(p,"RENDER_FORMAT","ZXZhdxgAAQ==",true)
+      reaper.GetSetProjectInfo_String(p,"RENDER_FORMAT2","",true)
+      for k,v in pairs({RENDER_BOUNDSFLAG=0,RENDER_STARTPOS=0,RENDER_ENDPOS=finish,RENDER_SETTINGS=stem and 3 or 0,
+        RENDER_SRATE=44100,RENDER_CHANNELS=2,RENDER_TAILFLAG=0,RENDER_NORMALIZE=0,RENDER_ADDTOPROJ=0,RENDER_DITHER=0}) do
+        reaper.GetSetProjectInfo(p,k,v,true)
+      end
+      local _,dest=reaper.GetSetProjectInfo_String(p,"RENDER_TARGETS","",false)
+      assert(canonical(dest)==canonical(folder.."/"..name..".wav"),"Unexpected render target")
+      reaper.Main_OnCommand(42230,0)
+      local f=assert(io.open(dest,"rb"),"Missing passage render");f:close()
+    end
+    render("mix",false)
+    local solos={}
+    for i=0,reaper.CountTracks(p)-1 do
+      local tr=reaper.GetTrack(p,i)
+      solos[tr]=reaper.GetMediaTrackInfo_Value(tr,"I_SOLO")
+      reaper.SetMediaTrackInfo_Value(tr,"I_SOLO",0)
+    end
+    reaper.SetMediaTrackInfo_Value(t,"I_SOLO",2)
+    render("solo",false)
+    if fx~=nil then
+      for tr,value in pairs(solos) do reaper.SetMediaTrackInfo_Value(tr,"I_SOLO",value) end
+      -- Capture channels 1/2 from the end of the remaining serial chain, before
+      -- the source fader/pan. Other tracks still supply sidechain and bus inputs.
+      local index=reaper.CountTracks(p)
+      reaper.InsertTrackAtIndex(index,false)
+      local tap=assert(reaper.GetTrack(p,index))
+      reaper.SetMediaTrackInfo_Value(tap,"B_MAINSEND",0)
+      reaper.SetMediaTrackInfo_Value(tap,"D_VOL",1)
+      reaper.SetMediaTrackInfo_Value(tap,"D_PAN",0)
+      local send=reaper.CreateTrackSend(t,tap)
+      assert(send>=0,"Could not create listening tap")
+      reaper.SetTrackSendInfo_Value(t,0,send,"I_SENDMODE",3)
+      reaper.SetTrackSendInfo_Value(t,0,send,"D_VOL",1)
+      reaper.SetTrackSendInfo_Value(t,0,send,"I_MIDIFLAGS",31)
+      reaper.SetOnlyTrackSelected(tap)
+      for i=reaper.TrackFX_GetCount(t)-1,fx+1,-1 do reaper.TrackFX_Delete(t,i) end
+      render("after",true)
+      reaper.TrackFX_Delete(t,fx)
+      render("before",true)
+    end
+  end
+end)
+-- Writes a render-ready copy without changing the user's render settings.
 define("snapshot",{},function(p,a,result)
   local filename=project_file(a,result)
   local folder=text(a.folder,"Invalid folder",4096)

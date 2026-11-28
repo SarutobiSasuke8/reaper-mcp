@@ -11,6 +11,7 @@ import { lintCapability } from "./lint.js";
 import { grooveCapability } from "./groove.js";
 
 const groups: [string, "stable" | "experimental", string[]][] = [
+  ["scripts/batch-check.mjs", "experimental", ["live_revert_batch"]],
   ["scripts/windows-release-check.mjs", "experimental", ["start_render_job","control_render_job","probe_instrument","audition_gain_ride"]],
   ["test/editing.test.ts", "stable", ["add_track","add_item","add_fx","delete_track","delete_item","duplicate_item","move_item","add_notes","transpose_notes","quantize_notes","add_send","add_marker","batch_edit"]],
   ["scripts/windows-release-check.mjs", "stable", ["live_add_track", "live_insert_instrument", "live_insert_performance"]],

@@ -87,6 +87,10 @@ const definitions = {
     schema: z.object({
       ...mode,
       path: pathSchema,
+      region: z.object({
+        name: z.string().trim().min(1).max(200),
+        occurrence: z.number().int().min(1).max(2048).optional(),
+      }).strict().optional().describe("Live session track pages only. Match a named region, optionally by its one-based occurrence in timeline order."),
       offset: z
         .number()
         .int()
@@ -215,6 +219,8 @@ export async function call(
     if (definitions[name].writes && !service.allowWrites)
       throw new ToolError("writes_disabled", "Writes are disabled");
     let value: unknown;
+    if (args.region && (selected !== "live" || !["/project/session/tracks", "/project/session/selected_tracks"].includes(String(args.path))))
+      throw new ToolError("invalid_path", "Use region with a live session track page");
     const common = new Set([
       "reaper_health",
       "reaper_list_toolsets",
@@ -336,7 +342,7 @@ export async function call(
       } else if (name === "reaper_get")
         value = await service.live!.get(args.path as string);
       else if (name === "reaper_list") {
-        value = await service.live!.list(args.path as string, args.offset as number, args.limit as number);
+        value = await service.live!.list(args.path as string, args.offset as number, args.limit as number, args.region as {name: string; occurrence?: number} | undefined);
       } else if (name === "reaper_set")
         value = await service.live!.set(
           args.path as string,
@@ -385,12 +391,14 @@ export async function call(
                 "/tracks",
                 "/tracks/{index}",
                 "/tracks/{index}/sends",
+                "/tracks/{index}/receives",
                 "/tracks/{index}/fx",
                 "/tracks/{index}/fx/{fx}/parameters",
                 "/tracks/{index}/fx/{fx}/parameters/{parameter}",
                 "/tracks/{index}/fx/{fx}/parameters/{parameter}/envelope",
               ],
               library: libraryPaths,
+              list: ["/project/session/tracks", "/project/session/selected_tracks"],
               trackAddressing:
                 "{index} is zero-based; a track GUID in braces from /tracks works in its place and survives reordering",
               transactions:

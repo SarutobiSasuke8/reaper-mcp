@@ -2,6 +2,25 @@
 
 Install REAPER separately on Windows. Tested with REAPER 7.86 and Node 20/22. No SWS, ReaPack, socket library or Python runtime is required by the bridge.
 
+## Inspect tracks in a development build
+
+Call `reaper_list` in live mode with path `/project/session/tracks` or `/project/session/selected_tracks`, a zero-based offset and a limit of 1–200. Each page includes the project identity, revision, current time selection in seconds and quarter notes, and each track's GUID, absolute index, mix state and item, FX, send and receive counts. Use the GUID to inspect a track with a duplicate name. An offset past the final track returns an empty page. If project identity or revision changes between pages, read again from offset zero.
+
+### Find the second chorus and plan a parallel bus
+
+Call `reaper_list` with `{"mode":"live","path":"/project/session/tracks","region":{"name":"Chorus","occurrence":2}}`. Occurrences start at 1 in timeline order. A query for `Chorus 2` prefers a literal region with that name, then tries the second region called `Chorus`. Markers are excluded. Ambiguous unnumbered names produce an error. The page includes the region in seconds and quarter notes, its starting effective BPM and tempo changes, and each track's overlapping item and active-take GUIDs, track FX, sends and receives. Track pagination still covers buses without items. An item ending exactly at the start or starting exactly at the end falls outside the region.
+
+Use the matching track GUID for both source fields below. Enable editing and call `reaper_run` with `capability: "live_batch"`, `dryRun: true` and these arguments.
+
+```json
+{"steps":[
+  {"capability":"live_add_track","args":{"name":"Vocal parallel"}},
+  {"capability":"live_add_send","args":{"source":"{SOURCE-GUID}","sourceGuid":"{SOURCE-GUID}","destinationFromStep":1,"pair":"1/2","gainDb":0}}
+]}
+```
+
+The preview reports the proposed bus index, sources, channels and levels without writing to REAPER. A send is project-wide. The region identifies which source to route. To apply, repeat the identical steps with the returned `previewToken` inside `args` and `dryRun: false`. For this dependent workflow, step 1 appends the bus and each later step sends to it. A changed project, altered steps or another successful preview requires a fresh preview. Undo with `live_revert_batch` and the applied batch's `undoToken` while it remains the current native undo step.
+
 ## Setup and connection
 
 Run `npm ci` and `npm run build`. Choose an existing dedicated music folder:
@@ -94,7 +113,7 @@ The selection checks the original WAV's SHA-256 and copies its exact bytes to a 
 ]}}
 ```
 
-A new track takes the next free index (the current track count), so later steps can address it. With `dryRun`, every step is checked against the project as it is now. A step that depends on an earlier step, as the second step above does, shows `valid: false` in that preview and still runs correctly when applied. `live_revert_fx_edit` and `live_batch` itself cannot be steps.
+A new track takes the next free index (the current track count), so later steps can address it. Outside the planned bus-and-send sequence, dry runs validate steps against the current project. A step that depends on an earlier step, as the second step above does, shows `valid: false` in that preview and still runs correctly when applied. `live_revert_fx_edit` and `live_batch` itself cannot be steps.
 
 Anywhere a track index is accepted you can pass the track's GUID from `/tracks` instead, in braces: `/tracks/{GUID}/fx`, or `"track": "{GUID}"` in a capability. The GUID stays correct when tracks are reordered.
 

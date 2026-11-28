@@ -5,7 +5,8 @@ import { spawn } from "node:child_process";
 import { Workspace } from "./workspace.js";
 import { locateReaper } from "./render.js";
 import { liveIni } from "./profile.js";
-import { LiveBridge } from "./live.js";
+import { BRIDGE_PROTOCOL, bridgeState } from "./startup.js";
+import { packageVersion } from "./version.js";
 
 export async function setup(args: string[]): Promise<void> {
   const root = process.env.REAPER_MCP_WORKSPACE;
@@ -17,17 +18,21 @@ export async function setup(args: string[]): Promise<void> {
     path.join(workspace.root, "reaper-mcp-bridge");
   const executable = await locateReaper();
   if (args.includes("--doctor")) {
-    const live = await new LiveBridge(directory).available();
+    const state = await bridgeState(directory);
+    const live = state === "connected";
     console.log(
       JSON.stringify(
         {
           node: process.version,
+          version: packageVersion,
+          bridge: { state, requiredProtocol: BRIDGE_PROTOCOL },
           workspace: workspace.root,
           reaperInstalled: !!executable,
           live,
           writes: process.env.REAPER_MCP_ALLOW_WRITES === "true",
-          next: live
-            ? "Read /tracks before editing"
+          next: !executable ? "Install REAPER or set REAPER_PATH"
+            : state === "outdated" ? "Save the project and restart REAPER with the packaged bridge"
+            : live ? "Inspect the project with reaper_list at /project/session/tracks"
             : "Run --launch, resolve any evaluation prompt, then run --doctor again",
         },
         null,

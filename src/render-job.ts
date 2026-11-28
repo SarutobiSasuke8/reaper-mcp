@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { ToolError } from "./errors.js";
 import { sectionSchema, snapshotRender } from "./music.js";
@@ -53,7 +54,25 @@ export function jobDirectory(jobId: string) {
 export async function saveState(folder: string, name: string, value: unknown) {
   const temp = path.join(folder, randomUUID() + ".tmp");
   await writeFile(temp, JSON.stringify(value), { flag: "wx" });
-  await rename(temp, path.join(folder, name + ".json"));
+  const destination = path.join(folder, name + ".json");
+  // A Windows reader can briefly hold the previous status file without delete sharing.
+  const deadline = Date.now() + 2000;
+  try {
+    for (;;) {
+      try {
+        await rename(temp, destination);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (process.platform !== "win32" || !["EPERM", "EBUSY", "EACCES"].includes(code ?? "") || Date.now() >= deadline)
+          throw error;
+        await delay(50);
+      }
+    }
+  } catch (error) {
+    await unlink(temp).catch(() => {});
+    throw error;
+  }
 }
 async function readOptional(workspace: Workspace, file: string) {
   try {

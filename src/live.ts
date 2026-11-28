@@ -120,6 +120,8 @@ export class LiveBridge {
     return snapshot.value;
   }
   async list(objectPath: string, offset: number, limit: number): Promise<unknown> {
+    if (objectPath === "/project/session/tracks" || objectPath === "/project/session/selected_tracks")
+      return this.get(`${objectPath}/page/${offset}/${limit}`);
     if (/^\/tracks\/[^/]+\/fx\/\d+\/parameters$/.test(objectPath))
       return this.get(`${objectPath}/page/${offset}/${limit}`);
     const all = await this.get(objectPath);

@@ -21,7 +21,8 @@ const ini = path.join(root, "reaper.ini");
 await writeFile(ini, isolatedIni());
 await writeFile(
   path.join(root, "a.rpp"),
-  writeRpp(songSchema.parse({ name: "a", tracks: [{ name: "first" }, { name: "second" }] })),
+  writeRpp(songSchema.parse({ name: "a", tracks: [{ name: "first" }, { name: "second" }] }))
+    .replace("  <TRACK", "  <TRACK\n    SEL 1"),
 );
 const b = new LiveBridge(bridge);
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,6 +63,17 @@ try {
   const tracks = await b.get("/tracks");
   assert.deepEqual(tracks.map((t) => t.name), ["first", "second"]);
   const second = tracks[1].guid;
+  await b.set(`/tracks/${second}/name`, "first", false);
+  const page = await b.list("/project/session/tracks", 1, 1);
+  assert.equal(page.total, 2);
+  assert.deepEqual(page.items.map(t => [t.index,t.name,t.guid,t.sendCount,t.receiveCount]), [[1,"first",second,0,0]]);
+  const selected = await b.list("/project/session/selected_tracks", 0, 10);
+  assert.deepEqual(selected.items.map(t => [t.guid,t.selected]), [[tracks[0].guid,true]]);
+  assert.equal(selected.project, page.project);
+  assert.equal(selected.revision, page.revision);
+  assert.deepEqual(selected.timeSelection, {startSeconds:0,endSeconds:0,startBeat:0,endBeat:0});
+  assert.deepEqual((await b.list("/project/session/tracks", 2, 1)).items, []);
+  await b.set(`/tracks/${second}/name`, "second", false);
   assert.deepEqual(await b.get(`/tracks/${second}`), tracks[1]);
   assert.equal(await b.get(`/tracks/${second.toLowerCase()}/name`), "second");
   await assert.rejects(b.get("/tracks/{00000000-0000-0000-0000-000000000000}"), /Track not found/);

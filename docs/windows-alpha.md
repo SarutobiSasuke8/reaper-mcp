@@ -2,6 +2,10 @@
 
 Install REAPER separately on Windows. Tested with REAPER 7.86 and Node 20/22. No SWS, ReaPack, socket library or Python runtime is required by the bridge.
 
+## Inspect tracks in a development build
+
+Call `reaper_list` in live mode with path `/project/session/tracks` or `/project/session/selected_tracks`, a zero-based offset and a limit of 1–200. Each page includes the project identity, revision, current time selection in seconds and quarter notes, and each track's GUID, absolute index, mix state and item, FX, send and receive counts. Use the GUID to inspect a track with a duplicate name. An offset past the final track returns an empty page. If project identity or revision changes between pages, read again from offset zero.
+
 ## Setup and connection
 
 Run `npm ci` and `npm run build`. Choose an existing dedicated music folder:

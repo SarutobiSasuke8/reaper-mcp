@@ -245,7 +245,36 @@ local function envelope_point(env,index)
 end
 
 -- Reads -------------------------------------------------------------------
+local function session_track_page(p,scope,offset,limit)
+  num(offset,0,100000,true)
+  num(limit,1,200,true)
+  local count,get_track=reaper.CountTracks,reaper.GetTrack
+  if scope=="selected_tracks" then
+    count,get_track=reaper.CountSelectedTracks,reaper.GetSelectedTrack
+  end
+  local total=count(p)
+  local tracks={__array=true}
+  for i=offset,math.min(total,offset+limit)-1 do
+    local track=get_track(p,i)
+    local view=track_view(track)
+    view.index=reaper.GetMediaTrackInfo_Value(track,"IP_TRACKNUMBER")-1
+    view.selected=reaper.IsTrackSelected(track)
+    view.sendCount=reaper.GetTrackNumSends(track,0)
+    view.receiveCount=reaper.GetTrackNumSends(track,-1)
+    tracks[#tracks+1]=view
+  end
+  local start,finish=reaper.GetSet_LoopTimeRange2(p,false,false,0,0,false)
+  local _,project,revision=current()
+  return {total=total,offset=offset,items=tracks,project=project,revision=revision,
+    timeSelection={startSeconds=start,endSeconds=finish,
+      startBeat=reaper.TimeMap2_timeToQN(p,start),endBeat=reaper.TimeMap2_timeToQN(p,finish)}}
+end
+
 local function get_value(p, object_path)
+  local scope,first,size=object_path:match("^/project/session/([a-z_]+)/page/(%d+)/(%d+)$")
+  if scope=="tracks" or scope=="selected_tracks" then
+    return session_track_page(p,scope,tonumber(first),tonumber(size))
+  end
   -- /tracks/{GUID}/... addresses the same objects as /tracks/<index>/...
   local guid,rest=object_path:match("^/tracks/({[%x%-]+})(.*)$")
   if guid then

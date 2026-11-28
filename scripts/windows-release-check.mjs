@@ -25,6 +25,9 @@ try{
  await call('reaper_enable_toolset',{name:'editing'});await call('reaper_project',{operation:'new',song:{tempo:120}});
  const run=(capability,args,dryRun=false)=>call('reaper_run',{capability,args,dryRun});
  await run('live_add_track',{name:'Release acceptance'});await run('live_insert_instrument',{track:0,instrument:'test-synth'});
+ const trackPage = await call('reaper_list',{path:'/project/session/tracks',offset:0,limit:1});
+ assert.equal(trackPage.items[0].name,'Release acceptance');
+ assert.equal(trackPage.items[0].guid,(await call('reaper_get',{path:'/tracks/0'})).guid);
  await call('reaper_set',{path:'/tracks/0/volume_db',value:-18});
  const performance={track:0,startBeat:0,lengthBeats:4,instrument:'test-synth',notes:[{beat:.125,duration:.5,pitch:60},{beat:1,duration:.5,pitch:64},{beat:2,duration:.5,pitch:67}],articulations:[{beat:0,name:'test_switch'}],ramps:[{startBeat:0,endBeat:3,controller:11,startValue:40,endValue:100,steps:12}]};
  await run('live_insert_performance',performance,true);assert.equal((await call('reaper_get',{path:'/tracks/0'})).itemCount,0);

@@ -391,6 +391,7 @@ export async function call(
                 "/tracks/{index}/fx/{fx}/parameters/{parameter}/envelope",
               ],
               library: libraryPaths,
+              list: ["/project/session/tracks", "/project/session/selected_tracks"],
               trackAddressing:
                 "{index} is zero-based; a track GUID in braces from /tracks works in its place and survives reordering",
               transactions:

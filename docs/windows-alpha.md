@@ -1,6 +1,6 @@
-# Windows alpha usage
+# Windows usage
 
-Windows-only 0.1.0-alpha.4 release candidate; install REAPER separately. Tested with REAPER 7.86 and Node 20/22. No SWS, ReaPack, socket library or Python runtime is required by the bridge.
+Install REAPER separately on Windows. Tested with REAPER 7.86 and Node 20/22. No SWS, ReaPack, socket library or Python runtime is required by the bridge.
 
 ## Setup and connection
 

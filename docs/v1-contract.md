@@ -1,6 +1,6 @@
 # Windows v1 support contract
 
-This is the development contract for the alpha.7 candidate. The published alpha.6 predates it. A stable operation is in the proposed v1 compatibility surface. An experimental operation is available for use and its behaviour or schema can change before v1. Deferred operations have no v1 support commitment.
+The Windows 1.0.0 archive uses the compatibility surface below. Stable operations preserve their documented behaviour across compatible releases. Experimental operations can change. Deferred operations have no v1 support commitment.
 
 ## Runtime and discovery
 
@@ -53,7 +53,7 @@ For an edit and audition in one request, preview `audition_gain_ride` with sourc
 
 ## Release evidence
 
-The candidate incorporates the quick start proposed in PR #8 and the registry identifier and metadata from PR #9. Those earlier drafts reference superseded package details. The quick start points at the published alpha.6, while the candidate registry metadata tracks the packed alpha.7.
+Use the Node 22 tarball exercised by the native release job for operator acceptance and distribution. Record its SHA-256 before installation.
 
 The Windows workflow installs the packed tarball and exercises discovery over stdio on Node 20 and 22. The native job downloads the Node 22 artifact, starts isolated REAPER, tests restart/reopen and candidate selection, and runs the offline render, batch rollback, lifecycle, editing and routing fixtures. It runs for PRs, main, tags and manual dispatch. Unit, package and native results are separate. The Node 22 job also upgrades an alpha.6 installation in place and reopens its saved MIDI project. A second operator's clean-install run remains a release sign-off step.
 

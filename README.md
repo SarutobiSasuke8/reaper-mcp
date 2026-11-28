@@ -2,13 +2,13 @@
 
 An agent-first MCP server for [REAPER](https://www.reaper.fm/), built by Alexei Udall.
 
-**Windows public alpha `0.1.0-alpha.6`.** Install from [npm](https://www.npmjs.com/package/@sarutobi-sasuke/reaper-mcp/v/0.1.0-alpha.6) or download the [GitHub prerelease](https://github.com/SarutobiSasuke8/reaper-mcp/releases/tag/v0.1.0-alpha.6).
+Find published Windows builds on [npm](https://www.npmjs.com/package/@sarutobi-sasuke/reaper-mcp) and matching archives in [GitHub releases](https://github.com/SarutobiSasuke8/reaper-mcp/releases). For pre-publication acceptance, install the tested archive from the [Windows guide](docs/install-windows.md#candidate-acceptance-from-an-mcp-client).
 
 Compose native MIDI tracks, insert configured instruments, shape CC dynamics and keyswitch articulations, save projects and render audio through 14 MCP tools. Offline workflows also support a conservative RPP subset, MIDI/WAV import, mix/stem/region rendering and audio measurements.
 
-For development builds, see the [v1 capability classifications and release tests](docs/v1-contract.md).
+For the Windows 1.0.0 package, see the [v1 capability classifications and release tests](docs/v1-contract.md).
 
-Windows 10/11 with a separately installed REAPER is the supported alpha target. Native acceptance is tested on REAPER 7.86. [Install and configure](docs/install-windows.md), [supported operations and limits](docs/windows-alpha.md), [release evidence](docs/release-alpha-4.md).
+Windows 10/11 with a separately installed REAPER is the supported target. Native acceptance is tested on REAPER 7.86. [Install and configure](docs/install-windows.md), [supported operations and limits](docs/windows-alpha.md), [release evidence](docs/release-alpha-4.md).
 
 ```sh
 npm ci
@@ -26,10 +26,10 @@ On Windows, install REAPER separately and use Node.js 20 or 22. The server start
 ```powershell
 $workspace = "$env:LOCALAPPDATA/ReaperMCP/workspace"
 New-Item -ItemType Directory -Force $workspace
-codex mcp add reaper --env "REAPER_MCP_WORKSPACE=$workspace" -- npx -y @sarutobi-sasuke/reaper-mcp@0.1.0-alpha.6
+codex mcp add reaper --env "REAPER_MCP_WORKSPACE=$workspace" -- npx -y @sarutobi-sasuke/reaper-mcp@latest
 ```
 
-For another stdio client, use `npx` with arguments `-y @sarutobi-sasuke/reaper-mcp@0.1.0-alpha.6` and set `REAPER_MCP_WORKSPACE` to an existing absolute folder. See the [Windows setup guide](docs/install-windows.md) for write access, bridge setup and audio modes.
+For another stdio client, use `npx` with arguments `-y @sarutobi-sasuke/reaper-mcp@latest` and set `REAPER_MCP_WORKSPACE` to an existing absolute folder. See the [Windows setup guide](docs/install-windows.md) for write access, bridge setup and audio modes.
 
 ## Purpose
 

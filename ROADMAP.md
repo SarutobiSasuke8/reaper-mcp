@@ -1,5 +1,20 @@
 # REAPER MCP roadmap
 
+## Delivery phases, 28 November 2026
+
+This sequence governs delivery. The dated plans below record the design, benchmark methods and earlier checkpoints.
+
+| Phase | Deliverable | Exit test |
+|---|---|---|
+| 0. Release Windows v1 | [PR #40](https://github.com/SarutobiSasuke8/reaper-mcp/pull/40) integrated the Windows candidate. Freeze the 1.0.0 archive, run the Node 20/22 package, upgrade and native checks, and complete the [independent operator run](docs/install-windows.md#candidate-acceptance-from-an-mcp-client). | Record the tested SHA-256, operator evidence and interventions. Publish the same tarball to npm and GitHub and verify the downloaded bytes. |
+| 1. Inspect and plan | Return a paged session view scoped to a region or selection, including track and take identities, tempo changes, routing and FX. Preview dependent batch steps against the proposed state. Extend the existing doctor for setup diagnostics. | In a session with duplicate track names and a tempo change, locate the intended chorus, preview a new bus and send, reject a stale revision, and undo the applied edit. |
+| 2. Audition revisions | Reuse the guarded FX edit and candidate renderer for a plugin-parameter audition. Extend the same operation to MIDI phrasing and sidechain edits. | Identify the precise plugin instance, hear matched alternatives, reopen the selection and verify its passage after a fresh render. Measure time to first preview. |
+| 3. Edit and mix a real vocal session | Add fixed lanes, take comping, crossfades, take FX and bounded automation. Trace audio through buses and measure before and after FX. | Comp the second chorus from three takes, adjust the de-esser, retain the alternatives and verify the surrounding passages. |
+| 4. Deliver the session | Extend durable jobs to stem and region batches, mix variants, format presets, tails and a verified manifest. | Deliver a mix, instrumental and aligned stems. Interrupt one job, resume it and verify files, routing, duration and tails. Run the full vocal brief against pinned alternatives. |
+| 5. Expand musical and platform coverage | Extend MusicXML, articulation and CC mapping, dance production and recording. Run the same install, audition and recovery suite on macOS and Linux. | Publish reproducible score, dance and recording results and a platform matrix based on native runs. |
+
+Use stock instruments and redistributable sessions for public comparisons. Record wrong edits, interventions, time to first listen and restart recovery alongside level-matched listening results. Retain the existing 14 MCP entry points and classify each new capability through discovery.
+
 ## Product and tooling plan, 27 November 2026
 
 The first release should make a producer confident handing an agent a real session. Give it a passage, hear two fair comparisons, choose a take, and receive both the exact approved audio and the editable project that produced it. To earn a broader claim, the same product must also compose, track, edit, mix and deliver several kinds of music better than the leading alternatives on comparable briefs.

@@ -2,18 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.SarutobiSasuke8/reaper-mcp",
   "title": "REAPER MCP by Alexei Udall",
-  "description": "Windows alpha for editing REAPER projects offline and through a local live bridge.",
+  "description": "Windows MCP server for editing REAPER projects offline and through a local live bridge.",
   "repository": {
     "url": "https://github.com/SarutobiSasuke8/reaper-mcp",
     "source": "github"
   },
-  "version": "0.1.0-alpha.7",
+  "version": "1.0.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@sarutobi-sasuke/reaper-mcp",
-      "version": "0.1.0-alpha.7",
+      "version": "1.0.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

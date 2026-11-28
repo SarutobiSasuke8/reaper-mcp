@@ -1,4 +1,4 @@
-import { revisionCapability } from "./revision.js";
+import { fxAuditionCapability, revisionCapability } from "./revision.js";
 import { probeCapability } from "./instrument-probe.js";
 import { startJobCapability, controlJobCapability } from "./render-job.js";
 import { candidateCapability } from "./candidate.js";
@@ -16,6 +16,7 @@ const groups: [string, "stable" | "experimental", string[]][] = [
   ["test/editing.test.ts", "stable", ["add_track","add_item","add_fx","delete_track","delete_item","duplicate_item","move_item","add_notes","transpose_notes","quantize_notes","add_send","add_marker","batch_edit"]],
   ["scripts/windows-release-check.mjs", "stable", ["live_add_track", "live_insert_instrument", "live_insert_performance"]],
   ["scripts/editing-check.mjs", "stable", ["live_edit_performance", "live_set_fx_parameter", "live_revert_fx_edit"]],
+  ["scripts/editing-check.mjs --fx-audition", "experimental", ["audition_fx_parameter"]],
   ["scripts/editing-check.mjs --routing", "stable", ["live_edit_fx_envelope_point", "live_add_send", "audition_ab"]],
   ["scripts/batch-check.mjs", "stable", ["live_batch", "live_insert_midi"]],
   ["scripts/windows-release-check.mjs", "experimental", ["fork_saved_project", "verify_audition_render", "live_add_gain_ride"]],
@@ -30,7 +31,7 @@ const status = new Map(groups.flatMap(([acceptance, maturity, names]) =>
   names.map(name => [name, { acceptance, maturity }] as const)));
 
 export const capabilityCatalogue = [
-  startJobCapability, controlJobCapability, probeCapability, revisionCapability,
+  startJobCapability, controlJobCapability, probeCapability, revisionCapability, fxAuditionCapability,
   ...capabilities.map(c => ({ ...c, modes: ["offline"] })),
   ...musicCapabilities, candidateCapability, auditionCapability, verifyAuditionCapability, selectAuditionCapability, autoMixCapability,
   djAnalyzeCapability, djBuildCapability, lintCapability, grooveCapability,

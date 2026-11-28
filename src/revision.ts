@@ -1,8 +1,6 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, stat, unlink, writeFile } from "node:fs/promises";
+import { stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { auditionCapability, createAudition } from "./audition.js";
@@ -12,13 +10,11 @@ import {
   savedProjectBytes,
 } from "./candidate.js";
 import { ToolError } from "./errors.js";
-import { LiveBridge } from "./live.js";
+import { TRACK_GUID } from "./live.js";
 import { arrangeSchemas, liveProject, runMusic } from "./music.js";
-import { liveIni } from "./profile.js";
-import { locateReaper } from "./render.js";
 import { digest, jobStatus, saveState, startRenderJob } from "./render-job.js";
 import { alive } from "./startup.js";
-import { stopPrivateReaper } from "./native-observation.js";
+import { withSavedProject } from "./saved-session.js";
 import { Workspace } from "./workspace.js";
 
 const waitMs = z.number().int().min(0).max(600000).default(120000);
@@ -40,6 +36,25 @@ const resume = z
     waitMs,
   })
   .strict();
+const guid = z.string().regex(new RegExp(`^${TRACK_GUID}$`));
+const fxStart = candidateCapability.schema.extend({
+  change: z.object({
+    track: guid.describe("Saved track GUID from /tracks"),
+    fx: z.number().int().nonnegative(),
+    fxGuid: guid.describe("Instance GUID from the saved track's FX chain"),
+    parameter: z.number().int().nonnegative().describe("Index from the instance's parameter list"),
+    normalized: z.number().min(0).max(1),
+  }).strict(),
+  section: auditionCapability.schema.shape.section.unwrap(),
+  waitMs,
+});
+export const fxAuditionCapability = {
+  name: "audition_fx_parameter",
+  toolset: "editing",
+  modes: ["offline", "live"],
+  description: "Audition one track FX parameter on a saved sibling project. Dry run inspects the exact instance in private REAPER and returns the current value and source fingerprint. Apply with sourceSha256 for level-matched A/B WAVs over the requested seconds. Resume using the workflow path. Select A or B with select_audition_render, then pass its receipt to verify_audition_render with reopen:true to check a fresh render.",
+  schema: z.union([fxStart, resume]),
+};
 export const revisionCapability = {
   name: "audition_gain_ride",
   toolset: "editing",
@@ -111,7 +126,7 @@ async function finish(ws: Workspace, file: string, wait: number, dry: boolean) {
         dry,
       );
       await validate();
-      const output = { workflow: file, phase: "ready", ...result };
+      const output = { workflow: file, phase: "ready", ...result, ...(data.change && {change: data.change}) };
       if (!dry) {
         try {
           await ws.writeNew(ready, JSON.stringify(output));
@@ -132,9 +147,9 @@ async function finish(ws: Workspace, file: string, wait: number, dry: boolean) {
     await delay(250);
   }
 }
-export async function auditionRide(
+export async function auditionRevision(
   ws: Workspace,
-  args: z.infer<typeof revisionCapability.schema>,
+  args: z.infer<typeof revisionCapability.schema> | z.infer<typeof fxAuditionCapability.schema>,
   dry: boolean,
 ) {
   if ("resume" in args) return finish(ws, args.resume, args.waitMs, dry);
@@ -156,16 +171,10 @@ export async function auditionRide(
       "Use a new candidate path or resume its saved audition",
     );
   const workflow = candidate + ".audition.json";
-  if (dry) return { ...checked, workflow, ride: args.ride };
-  if (sourceSha256 !== checked.sourceSha256)
+  if (dry && "ride" in args) return { ...checked, workflow, ride: args.ride };
+  if (!dry && sourceSha256 !== checked.sourceSha256)
     throw new ToolError("source_revision", "Supply the preview fingerprint");
-  const exe = await locateReaper();
-  if (!exe)
-    throw new ToolError(
-      "reaper_not_found",
-      "Install REAPER or set REAPER_PATH",
-    );
-  await ws.writeNew(
+  if (!dry) await ws.writeNew(
     workflow,
     JSON.stringify({
       phase: "preparing",
@@ -180,8 +189,6 @@ export async function auditionRide(
       path.basename(candidatePath) + ".audition",
       data,
     );
-  const scratch = await mkdtemp(path.join(ws.root, "revision-session-")),
-    ini = path.join(scratch, "private.ini");
   const shadow = path.join(
     path.dirname(source),
     "revision-source-" + randomUUID() + ".rpp",
@@ -191,73 +198,35 @@ export async function auditionRide(
   try {
     await forkSavedProject(
       ws,
-      { source, candidate: shadow, sourceSha256 },
+      { source, candidate: shadow, sourceSha256: checked.sourceSha256 },
       false,
     );
     ownsShadow = true;
-    await writeFile(ini, liveIni(process.platform, "dummy"));
-    const bridge = new LiveBridge(path.join(scratch, "bridge"));
-    await mkdir(bridge.directory);
-    const child = spawn(
-      exe,
-      [
-        "-newinst",
-        "-nosplash",
-        "-cfgfile",
-        ini,
-        await ws.resolve(shadow),
-        fileURLToPath(new URL("../../bridge/reaper-mcp.lua", import.meta.url)),
-      ],
-      {
-        stdio: "ignore",
-        windowsHide: true,
-        env: { ...process.env, REAPER_MCP_BRIDGE_DIR: bridge.directory },
-      },
-    );
-    const exited = new Promise<void>((resolve) => {
-      child.once("exit", () => resolve());
-      child.once("error", () => resolve());
-    });
-    try {
-      await new Promise<void>((resolve, reject) => {
-        child.once("spawn", resolve);
-        child.once("error", reject);
-      });
-      const deadline = Date.now() + 180000;
-      while (!(await bridge.available())) {
-        if (Date.now() > deadline || child.exitCode !== null)
-          throw new ToolError(
-            "revision_startup",
-            "Private REAPER did not open the saved project",
-          );
-        await delay(200);
+    const plan = await withSavedProject(ws, shadow, async bridge => {
+      let edit: Record<string, unknown>;
+      let action: string;
+      let section = args.section;
+      if ("change" in args) {
+        edit = args.change;
+        action = "live_set_fx_parameter";
+      } else {
+        const tracks = z.array(z.object({ guid: z.string(), name: z.string() })).parse(await bridge.get("/tracks"));
+        const matches = tracks.filter(t => t.guid.toUpperCase() === args.ride.track.toUpperCase() || t.name === args.ride.track);
+        if (matches.length !== 1)
+          throw new ToolError("track_identity", "Supply a track GUID or a unique exact saved track name");
+        edit = { ...args.ride, track: matches[0]!.guid };
+        action = "live_add_gain_ride";
       }
-      const tracks = z
-        .array(z.object({ guid: z.string(), name: z.string() }))
-        .parse(await bridge.get("/tracks"));
-      const matches = tracks.filter(
-        (t) =>
-          t.guid.toUpperCase() === args.ride.track.toUpperCase() ||
-          t.name === args.ride.track,
-      );
-      if (matches.length !== 1)
-        throw new ToolError(
-          "track_identity",
-          "Supply a track GUID or a unique exact saved track name",
-        );
-      const ride = { ...args.ride, track: matches[0]!.guid };
-      const preview = await runMusic(
-        bridge,
-        "live_add_gain_ride",
-        ride,
-        true,
-        ws,
-      );
-      const points = preview.points;
-      const section = args.section ?? {
-        startSeconds: points[0].timeSeconds,
-        endSeconds: points[points.length - 1].timeSeconds,
+      const preview = await runMusic(bridge, action, edit, true, ws);
+      if (dry) return {
+        ...checked, workflow, section, change: edit,
+        trackName: preview.trackName, fxName: preview.fxName,
+        before: preview.before, requested: preview.requested,
       };
+      if (!section) {
+        const points = preview.points;
+        section = {startSeconds: points[0].timeSeconds, endSeconds: points[points.length - 1].timeSeconds};
+      }
       const queue = async (afterJob?: string) => {
         const job = await startRenderJob(
           bridge,
@@ -277,7 +246,7 @@ export async function auditionRide(
         ownerPid: process.pid,
         ...progress,
       });
-      await runMusic(bridge, "live_add_gain_ride", ride, false, ws);
+      const applied = await runMusic(bridge, action, edit, false, ws);
       await liveProject(bridge, ws, "save", candidate);
       const candidateSha256 = digest(await savedProjectBytes(ws, candidate));
       progress.b = await queue(progress.a);
@@ -289,14 +258,14 @@ export async function auditionRide(
         candidateSha256,
         ...progress,
         section,
-        ride,
+        ...("change" in args
+          ? { change: { ...edit, trackName: applied.trackName, fxName: applied.fxName, before: applied.before, after: applied.after } }
+          : {ride: edit}),
       });
-    } finally {
-      await stopPrivateReaper(child,!progress.b);
-      await exited;
-    }
+    });
+    if (plan) return plan;
   } catch (e) {
-    await update({
+    if (!dry) await update({
       phase: "failed",
       source,
       candidate,

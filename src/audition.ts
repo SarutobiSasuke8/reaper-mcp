@@ -1,3 +1,5 @@
+import { withSavedProject } from "./saved-session.js";
+import { runRenderJob, snapshotRender } from "./music.js";
 import { savedProjectBytes } from "./candidate.js";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -144,29 +146,60 @@ export async function selectAuditionRender(workspace: Workspace, args: z.infer<t
   }
 }
 
+const receiptPath = z.string().min(1).max(4096);
+const compareRender = z.object({
+  receipt: receiptPath, rendered: z.string().min(1).max(4096),
+  deliveryGainDb: z.number().min(-40).max(24).default(0),
+}).strict();
+const reopenSelection = z.object({ receipt: receiptPath, reopen: z.literal(true) }).strict();
+
 export const verifyAuditionCapability = {
   name: "verify_audition_render", toolset: "editing", modes: ["offline", "live"],
-  description: "Compare the approved passage with an independent full re-render using the saved selection receipt. Reports alignment and relative waveform error. Supply a known delivery gain in dB if one was applied to the new render.",
-  schema: z.object({
-    receipt: z.string().min(1).max(4096), rendered: z.string().min(1).max(4096),
-    deliveryGainDb: z.number().min(-40).max(24).default(0),
-  }).strict(),
+  description: "Use receipt and reopen:true to open the selected editable RPP in a fresh private REAPER, render its full mix and verify the chosen passage. Dry run checks the project fingerprint. Alternatively supply rendered to compare an existing full WAV, with optional deliveryGainDb.",
+  schema: z.union([compareRender, reopenSelection]),
 };
 
-export async function verifyAuditionRender(workspace: Workspace, args: z.infer<typeof verifyAuditionCapability.schema>) {
-  const raw = await workspace.read(args.receipt, 64_000);
-  const receipt = fileFingerprint.extend({ passage: passageSchema }).parse(JSON.parse(raw.toString("utf8")));
+const selectionReceipt = sourceSchema.extend({ passage: passageSchema });
+async function readSelection(workspace: Workspace, file: string) {
+  const raw = await workspace.read(file, 64_000);
+  return selectionReceipt.parse(JSON.parse(raw.toString("utf8")));
+}
+
+export async function verifyReopenedProject(workspace: Workspace, receipt: string, dry: boolean) {
+  const selection = await readSelection(workspace, receipt);
+  const { project } = selection;
+  if (!project || !/\.rpp$/i.test(project.file))
+    throw new ToolError("project_required", "The selected version needs a saved RPP for a native re-render");
+  const checkProject = async () => {
+    if (digest(await savedProjectBytes(workspace, project.file)) !== project.sha256)
+      throw new ToolError("source_changed", "The selected project has changed since approval");
+  };
+  await checkProject();
+  if (dry) return { dryRun: true, project, receipt };
+  const snapshot = await withSavedProject(workspace, project.file, bridge => snapshotRender(bridge, workspace));
+  const { files: [rendered] } = await runRenderJob(snapshot, workspace, 600000);
+  if (!rendered) throw new ToolError("missing_output", "Expected a fresh full mix");
+  const comparison = await comparePassage(workspace, selection, rendered, 0);
+  await checkProject();
+  return { ...comparison, project, receipt, rendered };
+}
+
+export async function verifyAuditionRender(workspace: Workspace, args: z.infer<typeof compareRender>) {
+  return comparePassage(workspace, await readSelection(workspace, args.receipt), args.rendered, args.deliveryGainDb);
+}
+
+async function comparePassage(workspace: Workspace, receipt: z.infer<typeof selectionReceipt>, rendered: string, deliveryGainDb: number) {
   const bytes = await workspace.read(receipt.file, 64_000_000);
   if (digest(bytes) !== receipt.sha256)
     throw new ToolError("source_changed", "The approved full WAV differs from the selection receipt");
   const approved: Audio = decodeWav(bytes);
-  const fresh: Audio = decodeWav(await workspace.read(args.rendered, 64_000_000));
+  const fresh: Audio = decodeWav(await workspace.read(rendered, 64_000_000));
   const { sampleRate, startFrame, endFrame } = receipt.passage;
   if (sampleRate !== approved.sampleRate || endFrame > approved.frames || startFrame >= endFrame)
     throw new ToolError("invalid_section", "Selection boundaries do not fit the approved render");
   if (approved.frames !== fresh.frames || sampleRate !== fresh.sampleRate || approved.channels.length !== fresh.channels.length)
     return { passed: false, reason: "format_or_duration_changed" };
-  const gain = 10 ** (args.deliveryGainDb / 20);
+  const gain = 10 ** (deliveryGainDb / 20);
   let energy = 0;
   let error = 0;
   for (const [channel, source] of approved.channels.entries()) {
@@ -181,5 +214,5 @@ export async function verifyAuditionRender(workspace: Workspace, args: z.infer<t
     throw new ToolError("unmeasurable_audio", "The passage needs finite samples and audible reference energy");
   const relativeRmsError = Math.sqrt(error / energy);
   return { passed: relativeRmsError <= 0.01, relativeRmsError, tolerance: 0.01, sampleRate,
-    startFrame, endFrame, deliveryGainDb: args.deliveryGainDb };
+    startFrame, endFrame, deliveryGainDb };
 }

@@ -111,6 +111,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node $check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node $check --fx-audition
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node $check --routing
           exit $LASTEXITCODE
       - name: Check out the pinned reference server for the optional comparison
@@ -147,3 +149,16 @@ jobs:
             ${{ runner.temp }}/reaper-acceptance/reaper-release-*/audition-*/B.wav
             ${{ runner.temp }}/reaper-acceptance/reaper-release-*/audition-*/audition.rpp
           if-no-files-found: warn
+
+      - name: Retain the reproducible stock FX audition
+        uses: actions/upload-artifact@v4
+        with:
+          name: stock-fx-audition
+          path: |
+            ${{ runner.temp }}/reaper-acceptance/reaper-fx-audition-*/fx-audition-check.json
+            ${{ runner.temp }}/reaper-acceptance/reaper-fx-audition-*/*.rpp
+            ${{ runner.temp }}/reaper-acceptance/reaper-fx-audition-*/audition-*/*
+            ${{ runner.temp }}/reaper-acceptance/reaper-fx-audition-*/render-job-*/attempt-*/verified.wav
+            ${{ runner.temp }}/reaper-acceptance/reaper-fx-audition-*/selected-render-*/*
+            ${{ runner.temp }}/reaper-acceptance/reaper-fx-audition-*/live-render-*/mix.wav
+          if-no-files-found: error

@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## Windows 1.0.0 candidate
+
+See the [support contract](docs/v1-contract.md) for stable and experimental capabilities.
+
+- Package acceptance includes upgrading a saved alpha.6 workspace. Health and discovery expose bridge compatibility, capability maturity and named acceptance checks.
+- Experimental saved-project auditions retain editable candidates, matched listening copies and a selection receipt. The approved passage can be checked against a fresh full render.
+- Experimental render jobs support status, cancellation and retry. Instrument probes measure a test note before and after restarting REAPER.
 
 - Bridge protocol 3. Requests are one JSON object with named arguments in place of positional hex lines. The request limit rises from 16 KB to 1 MB and MIDI clips and edits from 128 to 2048 events per call.
 - The Lua bridge is a registry with one handler per capability, so a new live capability is one `define` block.

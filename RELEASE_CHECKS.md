@@ -1,4 +1,11 @@
-# Windows alpha.6 release scope
+# Windows 1.0.0 release checklist
+
+1. From the successful Windows pull request run, download `windows-alpha-node-22` and `native-workflow-evidence`. The Node 22 tarball is the archive used in the native job. Compare its SHA-256 with both the included checksum and the package job summary.
+2. A second operator follows the [clean Windows acceptance guide](docs/install-windows.md#candidate-acceptance-from-an-mcp-client) against that tarball. Record the archive hash, Windows, Node, REAPER and MCP client versions, the selected project and receipt, positive and negative verification outcomes, listening result and any interventions.
+3. After acceptance, tag the approved release commit and upload that tarball and checksum to the GitHub release. Publish the saved tarball with `npm publish ./sarutobi-sasuke-reaper-mcp-1.0.0.tgz --access public --tag latest` using the authorised npm publisher account.
+4. Download the published npm tarball and GitHub asset, compare both SHA-256 values to the tested archive and confirm npm latest resolves to 1.0.0. Record the acceptance evidence and public release URLs.
+
+## Historical Windows alpha.6 release scope
 
 Windows-only local stdio package for Node.js 20 or 22. See the [installation guide](docs/install-windows.md) and [changelog](CHANGELOG.md) for the current version. The alpha.4 checks below are historical.
 

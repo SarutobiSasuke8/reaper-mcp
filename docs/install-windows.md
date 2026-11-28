@@ -1,17 +1,17 @@
-# Windows alpha installation
+# Windows installation
 
 Requires Windows 10/11, Node 20 or 22, and REAPER installed separately. An MCP client such as Codex supplies the agent interface. No SWS, ReaPack or Python is required.
 
 ## Install from npm
 
 ```powershell
-npm install --prefix "$env:LOCALAPPDATA/ReaperMCP/app" @sarutobi-sasuke/reaper-mcp@0.1.0-alpha.6 --ignore-scripts
+npm install --prefix "$env:LOCALAPPDATA/ReaperMCP/app" @sarutobi-sasuke/reaper-mcp@latest --ignore-scripts
 ```
 
-To install from GitHub instead, download the tarball from the [Windows alpha release](https://github.com/SarutobiSasuke8/reaper-mcp/releases/tag/v0.1.0-alpha.6) and verify it against the release checksum.
+To install from GitHub instead, download the tarball from the [matching Windows release](https://github.com/SarutobiSasuke8/reaper-mcp/releases) and verify it against the release checksum.
 
 ```powershell
-npm install --prefix "$env:LOCALAPPDATA/ReaperMCP/app" ./sarutobi-sasuke-reaper-mcp-0.1.0-alpha.6.tgz --ignore-scripts
+npm install --prefix "$env:LOCALAPPDATA/ReaperMCP/app" ./sarutobi-sasuke-reaper-mcp-1.0.0.tgz --ignore-scripts
 ```
 
 Create the workspace and register Codex using absolute paths. This example enables writes and managed REAPER startup.

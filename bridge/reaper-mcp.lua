@@ -745,6 +745,10 @@ end)
 define("live_set_fx_parameter",{undo=true,batch=true},function(p,a,result,ctx)
   local t,fx=resolve_fx(p,a)
   local index=resolve_parameter(t,fx,a)
+  local _,fx_name=reaper.TrackFX_GetFXName(t,fx,"")
+  local _,track_name=reaper.GetTrackName(t)
+  result.fxName=fx_name
+  result.trackName=track_name
   result.before=fx_parameter(t,fx,index)
   result.requested=num(a.normalized,0,1,false)
   if not ctx.dry and not ctx.batch then

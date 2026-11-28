@@ -42,6 +42,7 @@
     "scripts/windows-release-check.mjs",
     "scripts/system-audio-check.mjs",
     "scripts/editing-check.mjs",
+    "scripts/fx-audition-check.mjs",
     "scripts/routing-fixture.mjs"
   ],
   "scripts": {

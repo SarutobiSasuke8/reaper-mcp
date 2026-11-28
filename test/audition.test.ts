@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { auditionCapability, createAudition, selectAuditionRender, verifyAuditionRender } from "../src/audition.js";
+import { auditionCapability, createAudition, selectAuditionRender, verifyAuditionRender, verifyReopenedProject } from "../src/audition.js";
 import { Workspace } from "../src/workspace.js";
 // @ts-ignore Vendored JavaScript audio fixture writer.
 import { encodeWav } from "../../vendor/lmms-mcp/audio.mjs";
@@ -62,6 +62,15 @@ test("a timed audition selects the exact full source and detects replacement", a
   assert.equal((await check("b.wav")).passed,true);
   assert.equal((await check("a.wav")).passed,false);
   assert.equal((await check("a.wav",20*Math.log10(2))).passed,true);
+  await assert.rejects(verifyReopenedProject(ws,selected.receipt,true), /needs a saved RPP/);
+  await ws.writeNew("take.rpp", '<REAPER_PROJECT 0.1 "test"\n>\n');
+  const withProject = await createAudition(ws, {...args, projects:{a:"take.rpp", b:"take.rpp"}}, false);
+  assert.ok("manifest" in withProject);
+  const take = await selectAuditionRender(ws, {...select, manifest:withProject.manifest}, false);
+  assert.ok("receipt" in take);
+  assert.equal((await verifyReopenedProject(ws,take.receipt,true)).project.file,"take.rpp");
+  await writeFile(path.join(ws.root,"take.rpp"), '<REAPER_PROJECT 0.1 "changed"\n>\n');
+  await assert.rejects(verifyReopenedProject(ws,take.receipt,false), /changed since approval/);
   await writeFile(path.join(ws.root,"b.wav"), a);
   await assert.rejects(selectAuditionRender(ws, select, false), /changed after auditioning/);
 });

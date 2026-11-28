@@ -6,6 +6,8 @@ This sequence governs delivery. The dated plans below record the design, benchma
 
 Phase 1 passed its Windows workflow on 28 November 2026. Region-scoped reads identified the correct take across a tempo change. The bus-and-send preview preserved project state, rejected stale application and supported one-step undo. Both servers completed five routing and undo trials. [Benchmark, limits and reproduction](docs/benchmark-phase1.md)
 
+Phase 2 starts with a saved stock-plugin parameter audition. The Windows fixture changes ReaSynth attack, measures time to first listen, selects each version and checks its passage after a fresh native render. MIDI phrasing and sidechain auditions remain in the phase. [Audition workflow](docs/v1-contract.md#audition-a-stock-fx-parameter)
+
 | Phase | Deliverable | Exit test |
 |---|---|---|
 | 0. Release Windows v1 | [PR #40](https://github.com/SarutobiSasuke8/reaper-mcp/pull/40) integrated the Windows candidate. Freeze the 1.0.0 archive, run the Node 20/22 package, upgrade and native checks, and complete the [independent operator run](docs/install-windows.md#candidate-acceptance-from-an-mcp-client). | Record the tested SHA-256, operator evidence and interventions. Publish the same tarball to npm and GitHub and verify the downloaded bytes. |

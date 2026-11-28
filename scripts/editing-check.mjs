@@ -1,5 +1,6 @@
 // Run FROM the installed package. No third-party instruments, personal settings or UI automation.
 import assert from 'node:assert/strict';
+import { checkFxAudition } from './fx-audition-check.mjs';
 import { checkRouting } from './routing-fixture.mjs';
 import {mkdtemp,writeFile,readFile} from 'node:fs/promises';
 import os from 'node:os';
@@ -9,9 +10,10 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport,getDefaultEnvironment} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {decodeWav,analyze} from '../dist/src/audio.js';
 if(process.env.REAPER_MCP_RUN_RELEASE_CHECK!=='true')throw Error('Set REAPER_MCP_RUN_RELEASE_CHECK=true for disposable native acceptance');
-const root=await mkdtemp(path.join(os.tmpdir(),'reaper-release-'));
+const root=await mkdtemp(path.join(os.tmpdir(),process.argv.includes('--fx-audition') ? 'reaper-fx-audition-' : 'reaper-release-'));
 const catalogue=path.join(root,'instruments.json');await writeFile(catalogue,'[]');
 const env={...getDefaultEnvironment(),REAPER_MCP_WORKSPACE:root,REAPER_MCP_BRIDGE_DIR:path.join(root,'reaper-mcp-bridge'),REAPER_MCP_AUTOSTART:'true',REAPER_MCP_ALLOW_WRITES:'true',REAPER_MCP_AUDIO_MODE:'dummy',REAPER_MCP_INSTRUMENTS:catalogue};
+if (process.env.REAPER_MCP_VST_PATHS) env.REAPER_MCP_VST_PATHS=process.env.REAPER_MCP_VST_PATHS;
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 let client;
 async function connect(){client=new Client({name:'packed-release-check',version:'1'});await client.connect(new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../dist/src/stdio.js',import.meta.url))],env,stderr:'pipe'}));}
@@ -22,7 +24,9 @@ async function ownedPid(){return JSON.parse(await readFile(path.join(root,'reape
 async function stopOwned(){try{const pid=await ownedPid();process.kill(pid);const end=Date.now()+10000;while(Date.now()<end){try{process.kill(pid,0);}catch{return;}await delay(100);}throw Error('Owned test process did not exit');}catch(e){if(e.code!=='ENOENT'&&e.code!=='ESRCH')throw e;}}
 try{
  await connect();console.log("Waiting for fresh managed REAPER (up to 180 seconds for cold plugin scanning)");await ready();
- if (process.argv.includes('--routing')) {
+ if (process.argv.includes('--fx-audition')) {
+   await checkFxAudition({root,catalogue,call});
+ } else if (process.argv.includes('--routing')) {
    const routing=await checkRouting({root,catalogue,call});
    routing.elapsedMs=Date.now()-started; routing.toolCalls=toolCalls;
    await writeFile(path.join(root,'routing-check.json'),JSON.stringify(routing,null,2));

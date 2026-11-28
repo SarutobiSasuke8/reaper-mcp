@@ -1,3 +1,4 @@
+import { melodicEdit, editMelody } from "./melodic-edit.js";
 import { fathomCapability, runFathom } from "./fathom.js";
 import { phraseCapability, runPhraseWorkbench } from "./phrase-workbench.js";
 import { variations, planLeadVariations } from "./lead-variations.js";
@@ -241,6 +242,9 @@ export async function call(
         const offset=Number(args.offset??0);
         value=name==="reaper_get"?jobs:{total:jobs.length,offset,items:jobs.slice(offset,offset+Number(args.limit))};
       }
+    } else if(name==="reaper_run" && args.capability===melodicEdit.name){
+      if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
+      value=editMelody(melodicEdit.schema.parse(args.args));
     } else if (name==="reaper_run" && args.capability===fathomCapability.name) {
       if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
       value=await runFathom(service.workspace,fathomCapability.schema.parse(args.args),Boolean(args.dryRun));

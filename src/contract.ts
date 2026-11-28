@@ -1,3 +1,4 @@
+import { melodicEdit } from "./melodic-edit.js";
 import { fathomCapability } from "./fathom.js";
 import { phraseCapability } from "./phrase-workbench.js";
 import { variations } from "./lead-variations.js";
@@ -15,6 +16,7 @@ import { lintCapability } from "./lint.js";
 import { grooveCapability } from "./groove.js";
 
 const groups: [string, "stable" | "experimental", string[]][] = [
+  ["test/melodic-edit.test.ts","experimental",["edit_melodic_phrase"]],
   ["scripts/fathom-check.mjs", "experimental", ["fathom_arp_studio"]],
   ["test/phrase-workbench.test.ts", "experimental", ["phrase_workbench"]],
   ["test/lead-variations.test.ts", "experimental", ["generate_lead_variations"]],
@@ -39,7 +41,7 @@ const status = new Map(groups.flatMap(([acceptance, maturity, names]) =>
   names.map(name => [name, { acceptance, maturity }] as const)));
 
 export const capabilityCatalogue = [
-  fathomCapability, phraseCapability, variations, startJobCapability, controlJobCapability, probeCapability, revisionCapability, fxAuditionCapability,
+  melodicEdit, fathomCapability, phraseCapability, variations, startJobCapability, controlJobCapability, probeCapability, revisionCapability, fxAuditionCapability,
   ...capabilities.map(c => ({ ...c, modes: ["offline"] })),
   ...musicCapabilities, candidateCapability, auditionCapability, verifyAuditionCapability, selectAuditionCapability, autoMixCapability,
   djAnalyzeCapability, djBuildCapability, lintCapability, grooveCapability, passageCapability,

@@ -142,3 +142,42 @@ test("anti-phase stereo reveals a mono fold-down loss", () => {
   assert.equal(d.sideEnergyFraction, 1);
   assert.ok(d.monoFoldDb < -90);
 });
+
+test("layer expression follows the selected region and leaves the core and backing intact", () => {
+  const full = variant.parse({
+    name: "Stack",
+    layers: [
+      { patch: "Brass", role: "Centre" },
+      {
+        patch: "Brass",
+        role: "Halo",
+        expression: [
+          { beat: 0, gainDb: -12 },
+          { beat: 4, gainDb: 0 },
+        ],
+      },
+    ],
+  });
+  const fxMap = new Map([["Brass", fx]]);
+  const result = buildCandidate(project, "Lead", full, fxMap, 0, {
+    start: 10,
+    end: 14,
+  });
+  assert.ok(namedTrack(result, "Centre").includes(item));
+  assert.ok(namedTrack(result, "Halo").includes(item));
+  assert.equal(namedTrack(result, "Kick"), bed);
+  assert.match(namedTrack(result, "Halo"), /PT 10 0\.251[\d]+ 0/);
+  assert.match(namedTrack(result, "Halo"), /PT 12 1 0/);
+  assert.doesNotMatch(namedTrack(result, "Centre"), /VOLENV/);
+  assert.throws(
+    () =>
+      buildCandidate(project, "Lead", full, fxMap, 0, { start: 10, end: 11 }),
+    /within the region/,
+  );
+  full.layers[1]!.expression![1]!.beat = 0;
+  assert.throws(
+    () =>
+      buildCandidate(project, "Lead", full, fxMap, 0, { start: 10, end: 14 }),
+    /ascend/,
+  );
+});

@@ -63,7 +63,7 @@ export function reference(spec: Spec, take: Take): Take {
     .map((n) => ({ ...n, duration: Math.min(n.duration, stop - n.beat) }));
   return { ...take, lead: [...spec.hook, ...notes], expression: [] };
 }
-async function renderSavedCandidate(
+export async function renderSavedCandidate(
   exe: string,
   folder: string,
   name: string,

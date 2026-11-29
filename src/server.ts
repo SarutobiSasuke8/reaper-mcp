@@ -1,3 +1,4 @@
+import { fathomCapability, runFathom } from "./fathom.js";
 import { phraseCapability, runPhraseWorkbench } from "./phrase-workbench.js";
 import { variations, planLeadVariations } from "./lead-variations.js";
 import { auditionRevision, fxAuditionCapability, revisionCapability } from "./revision.js";
@@ -240,6 +241,9 @@ export async function call(
         const offset=Number(args.offset??0);
         value=name==="reaper_get"?jobs:{total:jobs.length,offset,items:jobs.slice(offset,offset+Number(args.limit))};
       }
+    } else if (name==="reaper_run" && args.capability===fathomCapability.name) {
+      if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
+      value=await runFathom(service.workspace,fathomCapability.schema.parse(args.args),Boolean(args.dryRun));
     } else if (name==="reaper_run" && args.capability===phraseCapability.name) {
       if(!service.enabled.has("editing")) throw new ToolError("toolset_disabled","Enable the editing toolset first");
       value=await runPhraseWorkbench(service.workspace,phraseCapability.schema.parse(args.args),Boolean(args.dryRun),selected==="live"?service.live:undefined);

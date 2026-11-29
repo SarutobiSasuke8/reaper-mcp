@@ -1,3 +1,4 @@
+import { refinement } from "./bar-refinement.js";
 import { performancePass } from "./performance-pass.js";
 import { lab } from "./mix-lab.js";
 import { arrangement } from "./arrangement.js";
@@ -22,6 +23,7 @@ import { grooveCapability } from "./groove.js";
 import { finishCheckCapability } from "./finish-check.js";
 
 const groups: [string, "stable" | "experimental", string[]][] = [
+  ["test/bar-refinement.test.ts","experimental",["refine_melody_bar"]],
   ["test/performance-pass.test.ts","experimental",["perform_lead_pass"]],
   ["test/arrangement.test.ts","experimental",["arrange_sections","mix_lab"]],
   ["test/production-studio.test.ts","experimental",["production_studio"]],
@@ -52,7 +54,7 @@ const status = new Map(groups.flatMap(([acceptance, maturity, names]) =>
   names.map(name => [name, { acceptance, maturity }] as const)));
 
 export const capabilityCatalogue = [
-  performancePass, lab, arrangement, studio, stemMixCapability, melodicEdit, fathomCapability, phraseCapability, variations, startJobCapability, controlJobCapability, probeCapability, revisionCapability, fxAuditionCapability,
+  refinement, performancePass, lab, arrangement, studio, stemMixCapability, melodicEdit, fathomCapability, phraseCapability, variations, startJobCapability, controlJobCapability, probeCapability, revisionCapability, fxAuditionCapability,
   ...capabilities.map(c => ({ ...c, modes: ["offline"] })),
   ...musicCapabilities, candidateCapability, auditionCapability, verifyAuditionCapability, selectAuditionCapability, autoMixCapability,
   djAnalyzeCapability, djBuildCapability, lintCapability, grooveCapability, passageCapability, finishCheckCapability,

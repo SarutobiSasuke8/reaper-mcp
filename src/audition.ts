@@ -35,6 +35,25 @@ function measure(audio: Audio) {
   return { lufs: lufs as number, peakDb, gated: Boolean(measurement.gated) };
 }
 
+export { measure as measureListeningAudio };
+export function matchListeningCopies(inputs: {file:string;audio:Audio;input:ReturnType<typeof measure>}[],targetLufs:number){
+  // Give all copies the same target and reserve 1 dB of estimated true-peak headroom.
+  const target = Math.min(targetLufs, ...inputs.map(({input}) => input.lufs - input.peakDb - 1.05));
+  const copies = inputs.map(({file, audio, input}) => {
+    let gainDb = target - input.lufs;
+    for (let pass = 0; pass < 4; pass++) {
+      const gain = 10 ** (gainDb / 20);
+      const wav: Buffer = encodeWav({ ...audio, channels: audio.channels.map(ch => ch.map(x => x * gain)) });
+      const output = measure(decodeWav(wav));
+      if (Math.abs(output.lufs - target) <= 0.24 && output.peakDb <= -1)
+        return { wav, report: { source: file, input, gainDb, output } };
+      gainDb += Math.min(target - output.lufs, -1.05 - output.peakDb);
+    }
+    throw new ToolError("loudness_match_failed", "Could not match these copies within 0.5 LU and the peak ceiling");
+  });
+  return {target,copies};
+}
+
 export async function createAudition(workspace: Workspace, args: z.infer<typeof auditionCapability.schema>, dryRun: boolean) {
   async function readInput(file: string) {
     const bytes = await workspace.read(file, 64_000_000);
@@ -58,20 +77,7 @@ export async function createAudition(workspace: Workspace, args: z.infer<typeof 
     const excerpt = { ...audio, frames: endFrame - startFrame, channels: audio.channels.map(ch => ch.subarray(startFrame, endFrame)) };
     return { file, audio: excerpt, input: measure(excerpt) };
   });
-  // Give both copies the same target and reserve 1 dB of estimated true-peak headroom.
-  const target = Math.min(args.targetLufs, ...inputs.map(({input}) => input.lufs - input.peakDb - 1.05));
-  const copies = inputs.map(({file, audio, input}) => {
-    let gainDb = target - input.lufs;
-    for (let pass = 0; pass < 4; pass++) {
-      const gain = 10 ** (gainDb / 20);
-      const wav: Buffer = encodeWav({ ...audio, channels: audio.channels.map(ch => ch.map(x => x * gain)) });
-      const output = measure(decodeWav(wav));
-      if (Math.abs(output.lufs - target) <= 0.24 && output.peakDb <= -1)
-        return { wav, report: { source: file, input, gainDb, output } };
-      gainDb += Math.min(target - output.lufs, -1.05 - output.peakDb);
-    }
-    throw new ToolError("loudness_match_failed", "Could not match this pair within 0.5 LU and the peak ceiling");
-  });
+  const {target,copies} = matchListeningCopies(inputs,args.targetLufs);
   const summary = { targetLufs: target, deltaLu: Math.abs(copies[0]!.report.output.lufs - copies[1]!.report.output.lufs),
     versions: copies.map(copy => copy.report), dryRun };
   const sources = await Promise.all([a, b].map(async ({file, sha256}, i) => {

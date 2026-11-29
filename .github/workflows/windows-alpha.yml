@@ -113,6 +113,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node (Join-Path (Split-Path $check) "passage-check.mjs")
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node (Join-Path (Split-Path $check) "phrase-check.mjs")
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node $check --fx-audition
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node $check --routing

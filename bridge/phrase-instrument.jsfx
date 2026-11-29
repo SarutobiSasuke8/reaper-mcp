@@ -1,0 +1,35 @@
+desc:REAPER MCP phrase instrument
+slider1:0<0,2,1{Pluck,Mono,Strings}>Voice
+@init
+bend=0; modulation=0;freq=220; target=220; master=0; idx=0;
+@block
+count=0; cursor=0; sampleclock=0;
+while(midirecv(off,msg,key,vel)) (
+  entry=140000+count*4;
+  entry[0]=off;entry[1]=msg;entry[2]=key;entry[3]=vel;count+=1;
+);
+@sample
+while(cursor<count && (140000+cursor*4)[0]<=sampleclock) (
+ entry=140000+cursor*4; msg=entry[1];key=entry[2];vel=entry[3];cursor+=1;
+ st=msg&240;
+ st==224 ? bend=2*((key+128*vel)-8192)/8192;
+ st==176 && key==1 ? modulation=vel/127;
+ st==144 && vel>0 ? (target=440*2^((key-69)/12); last=key; gate=1; age=0; amp=vel/127;) :
+ ((st==128 || st==144) && key==last ? gate=0;);
+);
+sampleclock+=1;
+lfo+=5/srate;lfo-=floor(lfo);
+voiced=target*2^((bend+.25*modulation*sin(2*$pi*lfo))/12);
+freq+=(voiced-freq)*(slider1==2?.003:.02);
+p+=freq/srate; p-=floor(p);
+q+=freq*(slider1==2?1.005:1.0018)/srate; q-=floor(q);
+master+=(gate-master)*(gate?(slider1==2?.0015:.02):.0014);
+age+=1/srate;
+wave=(2*p-1)*.56 + (2*q-1)*.24 + sin(2*$pi*p)*.2;
+slider1==1 ? wave=wave*.65+((p<.31)*2-1)*.35;
+cut= min(.85, 2*sin($pi*(550+1600*exp(-age*6)+ (slider1==1?1250:0)+300*sin(2*$pi*age*2))/srate));
+low+=cut*band; high=wave-low-.65*band; band+=cut*high;
+sig=(slider1==0?exp(-age*8):1)*(low*1.25/(1+abs(low)*.45))*master*amp*.56;
+d=max(1,floor(srate*60/tempo*.5)); idx=(idx+1)%131072;
+l=(idx-d+131072)%131072; r=(idx-2*d+131072)%131072;
+spl0=sig+.075*l[0]; spl1=sig+.05*r[0]; idx[0]=sig+.08*l[0];

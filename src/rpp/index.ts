@@ -196,6 +196,9 @@ export function writeRpp(
             v: 0,
           },
         ]);
+        for(const e of item.expression??[]) events.push({
+          tick:e.tick,status:(e.kind==="cc"?176:224)+e.channel,pitch:e.data1,v:e.data2,
+        });
         events.sort(
           (a, b) => a.tick - b.tick || a.status - b.status || a.pitch - b.pitch,
         );
@@ -453,6 +456,7 @@ export function readRpp(text: string): Song {
           Song["tracks"][number]["items"][number],
           { kind: "midi" }
         >["notes"] = [];
+        const expression: NonNullable<Extract<Song["tracks"][number]["items"][number],{kind:"midi"}>["expression"]> = [];
         const active = new Map<string, { tick: number; velocity: number }[]>();
         let tick = 0;
         for (const e of source.children)
@@ -479,16 +483,18 @@ export function readRpp(text: string): Song {
                 velocity: start.velocity,
                 channel,
               });
+            } else if (kind===224 || (kind===176 && pitch!==123)) {
+              expression.push({tick:Math.round(tick*ratio),channel,kind:kind===224?"bend":"cc",data1:pitch,data2:velocity});
             } else if (!(kind === 176 && pitch === 123))
               throw new ToolError(
                 "unsupported_rpp",
-                "MIDI controllers or other events cannot yet be preserved",
+                "Unsupported MIDI event type",
               );
           }
         if ([...active.values()].some((q) => q.length))
           throw new ToolError("invalid_rpp", "Unmatched MIDI note on");
         notes.sort((a, b) => a.tick - b.tick || a.pitch - b.pitch);
-        track.items.push({ ...base, kind: "midi", notes });
+        track.items.push({ ...base, kind: "midi", notes, ...(expression.length?{expression}:{}) });
       } else
         throw new ToolError(
           "unsupported_rpp",

@@ -335,7 +335,7 @@ function solo(
     fail("Unexpected candidate routing");
   return result;
 }
-function board(names: string[], bpm: number, seconds: number) {
+function board(names: string[], bpm: number, seconds: number, titles?: string[]) {
   return (
     [
       '<REAPER_PROJECT 0.1 "7" 1',
@@ -345,7 +345,7 @@ function board(names: string[], bpm: number, seconds: number) {
       ...names.map((file, i) =>
         [
           "  <TRACK",
-          '    NAME "' + file + '"',
+          '    NAME "' + file + (titles ? " - " + titles[i % titles.length] : "") + '"',
           "    MUTESOLO 0 " + (i === 0 ? 1 : 0) + " 0",
           "    <ITEM",
           "      POSITION 0",
@@ -501,6 +501,7 @@ async function compare(ws: Workspace, a: z.infer<typeof input>, dry: boolean) {
         [...names, ...names.map((n) => n.replace(" mix", " solo"))],
         Number(p.match(/^  TEMPO (\S+)/m)?.[1]),
         s.end - s.start,
+        choices.map(c => c.name),
       ),
     );
     const receipt = relative(ws, path.join(dir, "studio.json"));

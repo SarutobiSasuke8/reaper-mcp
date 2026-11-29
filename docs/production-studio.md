@@ -52,4 +52,3 @@ Use `verify` with the receipt and choice number. It checks hashes of the candida
 Use `keep` with the receipt, choice number, a new sibling RPP `output` and a short listening `reason`. The reason and selected texture identities are saved in project notes. Supply kept project paths in the optional `preferences` array on future searches to include those notes in matching.
 
 Keep the audition folder beside the source project. Candidate RPPs share the original media through relative paths and carry local JSFX/atlases in their own Effects directory. New layer outputs feed the new instrument bus and returns. Existing folder routing, other sends on the replaced lead and external hardware processing need individual review. Native plug-in installations and external sampler content remain machine dependencies.
-

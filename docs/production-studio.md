@@ -52,3 +52,13 @@ Use `verify` with the receipt and choice number. It checks hashes of the candida
 Use `keep` with the receipt, choice number, a new sibling RPP `output` and a short listening `reason`. The reason and selected texture identities are saved in project notes. Supply kept project paths in the optional `preferences` array on future searches to include those notes in matching.
 
 Keep the audition folder beside the source project. Candidate RPPs share the original media through relative paths and carry local JSFX/atlases in their own Effects directory. New layer outputs feed the new instrument bus and returns. Existing folder routing, other sends on the replaced lead and external hardware processing need individual review. Native plug-in installations and external sampler content remain machine dependencies.
+
+## Reference and rebuild
+
+Use the editing capability `production_studio` in offline mode. Start with `map_reference` and a new JSON output path. Set the destination tempo, quarter-note beats per bar, bar count and ordered sections. Each section has a one-based starting bar, name, and listening notes for theme, drums and bass. An optional local reference WAV accepts a start offset in seconds, a credit and a source URL. The map records its SHA-256 digest and measures RMS and sample peak over elapsed-time windows corresponding to the destination sections. This works with orchestral recordings whose meter or tempo differs from the electronic rebuild. Section descriptions are supplied by the listener.
+
+Pass the map path to `rebuild` with the saved project, named region, MIDI source track, patch library, and two to four distinct patch IDs. The region must match the destination tempo, meter and duration. The workflow places the section markers, preserves the source MIDI and backing, and renders each patch solo and in context. The listening board includes matched mixes and, when supplied, the matched reference excerpt. The result directory includes editable projects, a snapshot of the map, and a studio receipt for the existing keep and verify operations.
+
+```json
+{"operation":"rebuild","map":"Mars reference map.json","project":"Red Procession.rpp","region":"Procession","source":"Procession theme","library":"Production Studio/Curated sources.json","patches":["Ribbon brass","Europa reflections","Chrome Relay"]}
+```

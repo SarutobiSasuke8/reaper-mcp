@@ -39,6 +39,28 @@ For another stdio client, use `npx` with arguments `-y @sarutobi-sasuke/reaper-m
   - **Live today:** Lua bridge inspection of projects, tracks and FX, plus guarded track name/gain/pan/mute edits. Native track/instrument insertion, MIDI clips, CC/dynamics ramps, named keyswitch articulations, guarded existing-note/keyswitch edits, scoped CC ramp replacement and save/reopen/section renders are also available. See [performance editing](docs/performance-control.md). The development branch adds guarded [live FX parameter editing](docs/windows-alpha.md#adjust-a-live-plugin). It also adds [loudness-matched A/B listening projects, sidechain sends, native stems and scoped FX automation](docs/windows-alpha.md#audition-two-versions-at-matched-loudness). Several edits can run as one undo step with `live_batch`, and tracks can be addressed by GUID; see [batches](docs/windows-alpha.md#several-edits-as-one-undo-step). Transport, markers and regions, the tempo map and audio items are covered in [arranging a live session](docs/windows-alpha.md#arrange-a-live-session).
 - Builds on MIT-licensed audio-analysis and composition code from [lmms-mcp](https://github.com/SarutobiSasuke8/lmms-mcp). `live_compose_piece` writes a whole piece from a style or persona into the live project, and `live_write_part` writes single parts; see [composing](docs/windows-alpha.md#compose-in-a-live-session). `live_auto_mix` then balances the tracks and sets the loudness by measuring stems, and confirms the result on a fresh render; see [auto-mix](docs/windows-alpha.md#auto-mix-a-live-session). `live_build_dj_set` analyses WAV tracks and builds a beatmatched, harmonically ordered set on two decks; see [DJ sets](docs/windows-alpha.md#build-a-dj-set). `live_lint_arrangement` checks the notes for clashes and gives fixes, and `live_apply_groove` adds swing and humanise; see [notes](docs/windows-alpha.md#check-and-loosen-the-notes). Vocal workflows remain roadmap work.
 
+## Mixing an existing cue from stems
+
+Enable the editing toolset and call `reaper_run` in offline mode with the `assemble_stem_mix` capability. Supply a saved project containing the live instruments and a new sibling project filename. Each mono or stereo WAV becomes a separate REAPER track with its own item and fader. Use the same export start for aligned stems, or set `positionSeconds` per stem. If the base already plays a combined backing, mute it in the base copy before adding its stems.
+
+```json
+{
+  "mode": "offline",
+  "capability": "assemble_stem_mix",
+  "dryRun": true,
+  "args": {
+    "project": "Instruments.rpp",
+    "output": "Stem Mix.rpp",
+    "stems": [
+      {"file": "Pads.wav", "name": "Pads", "gainDb": -2, "pan": 0},
+      {"file": "Pulse.wav", "name": "Pulse", "gainDb": -3, "pan": 0.1}
+    ]
+  }
+}
+```
+
+Set `dryRun` to `false` to save. Render the original and the new project over identical bounds and pass both WAVs to `audition_ab` for a loudness-matched decision.
+
 ## REAPER licensing
 
 REAPER is commercial software from Cockos. This repository never contains or redistributes REAPER binaries. You need your own REAPER installation and licence (or evaluation).

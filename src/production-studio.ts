@@ -172,7 +172,7 @@ async function search(ws: Workspace, a: z.infer<typeof catalogue>) {
     installedPaths: installed.slice(0, 100),
   };
 }
-function excerpt(a: Audio, s: { start: number; end: number }): Audio {
+export function excerpt(a: Audio, s: { start: number; end: number }): Audio {
   const from = Math.round(s.start * a.sampleRate),
     to = Math.round(s.end * a.sampleRate);
   if (to > a.frames + 1 || from >= to)
@@ -213,7 +213,7 @@ export function diagnostics(a: Audio) {
     lowMidChannelRmsDb: 10 * Math.log10(Math.max(1e-12, bass / a.frames)),
   };
 }
-async function profile() {
+export async function profile() {
   const folder = await mkdtemp(path.join(os.tmpdir(), "studio-render-"));
   const cfg = path.join(folder, "render.ini");
   try {
@@ -241,7 +241,7 @@ async function profile() {
     throw e;
   }
 }
-async function prepare(
+export async function prepare(
   ws: Workspace,
   dir: string,
   base: string,
@@ -335,7 +335,7 @@ function solo(
     fail("Unexpected candidate routing");
   return result;
 }
-function board(names: string[], bpm: number, seconds: number, titles?: string[]) {
+export function board(names: string[], bpm: number, seconds: number, titles?: string[]) {
   return (
     [
       '<REAPER_PROJECT 0.1 "7" 1',

@@ -1,0 +1,19 @@
+desc:Instrument-keyed low-mid cut
+slider1:370<100,1500,1:log>Centre frequency (Hz)
+slider2:4<0,12,0.1>Maximum cut (dB)
+slider3:-42<-80,0,1>Detector onset (dBFS)
+in_pin:Pad left
+in_pin:Pad right
+in_pin:Lead detector left
+in_pin:Lead detector right
+out_pin:Left
+out_pin:Right
+@slider
+w=2*$pi*slider1/srate; alpha=sin(w)/1.6; a1=-2*cos(w)/(1+alpha); a2=(1-alpha)/(1+alpha); b=alpha/(1+alpha);
+th=10^(slider3/20); atk=1-exp(-1/(.015*srate));rel=1-exp(-1/(.18*srate));
+@sample
+x=spl0;y=spl1;k=max(abs(spl2),abs(spl3)); env+=(k-env)*(k>env?atk:rel);
+cut=1-10^(-slider2*max(0,min(1,(env-th)/(3*th)))/20);
+l=b*(x-lx2)-a1*ly1-a2*ly2;r=b*(y-rx2)-a1*ry1-a2*ry2;
+lx2=lx1;lx1=x;ly2=ly1;ly1=l;rx2=rx1;rx1=y;ry2=ry1;ry1=r;
+spl0=x-cut*l;spl1=y-cut*r;

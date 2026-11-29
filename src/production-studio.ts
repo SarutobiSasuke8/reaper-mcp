@@ -35,6 +35,7 @@ import {
   chunks,
   fail,
   label,
+  layer,
   muted,
   namedTrack,
   section,
@@ -55,6 +56,20 @@ const input = z
       .optional(),
     variants: z.array(variant).min(2).max(4),
     targetLeadLufs: z.number().min(-45).max(-12).default(-24),
+  })
+  .strict();
+const layerLead = input
+  .pick({
+    project: true,
+    library: true,
+    source: true,
+    region: true,
+    targetLeadLufs: true,
+  })
+  .extend({
+    operation: z.literal("layer_lead"),
+    core: layer,
+    supports: z.array(layer).min(1).max(3),
   })
   .strict();
 const enrich = z
@@ -94,6 +109,7 @@ const keep = z
   .strict();
 const schema = z.discriminatedUnion("operation", [
   input,
+  layerLead,
   catalogue,
   recall,
   bypass,
@@ -110,7 +126,7 @@ export const studio = {
   modes: ["offline"],
   schema,
   description:
-    "Map reference passages and rebuild a region with unchanged MIDI across saved instrument patches. Search texture patches, audition matched editable layer and performance alternatives over a named region, inspect stereo and low-end measurements, keep a winner, or verify a reopened render. Choices are one-based.",
+    "Compare a single lead against an expressive layer stack. Map reference passages and rebuild a region with unchanged MIDI across saved instrument patches. Search texture patches, audition matched editable layer and performance alternatives over a named region, inspect stereo and low-end measurements, keep a winner, or verify a reopened render. Choices are one-based.",
 };
 type Audio = { sampleRate: number; frames: number; channels: Float32Array[] };
 const relative = (ws: Workspace, p: string) =>
@@ -401,6 +417,7 @@ async function compare(
   a: z.infer<typeof input>,
   dry: boolean,
   mapped?: Awaited<ReturnType<typeof applyMap>>,
+  matchSolos = false,
 ) {
   const raw = mapped?.project ?? (await getText(ws, a.project)),
     s = section(raw, a.region),
@@ -461,7 +478,8 @@ async function compare(
     const bedBands = spectrum(bed).bandsDbfs;
     const choices = [],
       names: string[] = [],
-      mixes = [];
+      mixes = [],
+      solos = [];
     for (const [i, v] of a.variants.entries()) {
       const id = String.fromCharCode(65 + i),
         base = buildCandidate(p, a.source, v, fx, 0, s);
@@ -488,15 +506,18 @@ async function compare(
         ]),
       );
       const soloName = id + " solo";
-      await writeFile(
-        path.join(dir, soloName + ".wav"),
-        encodeWav({
-          ...dryLead,
-          channels: dryLead.channels.map((c) =>
-            c.map((x) => x * 10 ** (trim / 20)),
-          ),
-        }),
-      );
+      if (matchSolos)
+        solos.push({ file: soloName, audio: dryLead, input: measurement });
+      else
+        await writeFile(
+          path.join(dir, soloName + ".wav"),
+          encodeWav({
+            ...dryLead,
+            channels: dryLead.channels.map((c) =>
+              c.map((x) => x * 10 ** (trim / 20)),
+            ),
+          }),
+        );
       mixes.push({ file: id, audio, input: measureListeningAudio(audio) });
       names.push(id + " mix");
       choices.push({
@@ -515,6 +536,11 @@ async function compare(
     }
     if (mapped)
       await writeFile(path.join(dir, "Listening map.json"), mapped.receipt);
+    const soloCopies = solos.length
+      ? matchListeningCopies(solos, a.targetLeadLufs).copies
+      : [];
+    for (const [i, c] of soloCopies.entries())
+      await writeFile(path.join(dir, solos[i]!.file + ".wav"), c.wav);
     const boardNames = [
       ...names,
       ...names.map((n) => n.replace(" mix", " solo")),
@@ -562,6 +588,9 @@ async function compare(
           region: a.region,
           deps: prepared.deps,
           choices,
+          ...(soloCopies.length
+            ? { soloLevels: soloCopies.map((c) => c.report.output) }
+            : {}),
           levels: copies.map((c) => c.report.output),
         },
         null,
@@ -582,6 +611,29 @@ export async function runStudio(
   dry: boolean,
 ) {
   if (a.operation === "map_reference") return recordMap(ws, a, dry);
+  if (a.operation === "layer_lead") {
+    const layers = [a.core, ...a.supports];
+    if (new Set(layers.map((l) => l.role ?? l.patch)).size !== layers.length)
+      fail("Give each layer a distinct role or patch name");
+    return compare(
+      ws,
+      input.parse({
+        operation: "audition",
+        project: a.project,
+        region: a.region,
+        source: a.source,
+        library: a.library,
+        targetLeadLufs: a.targetLeadLufs,
+        variants: [
+          { name: "Single lead", layers: [a.core] },
+          { name: "Layered lead", layers },
+        ],
+      }),
+      dry,
+      undefined,
+      true,
+    );
+  }
   if (a.operation === "rebuild") {
     const mapped = await applyMap(ws, a, await getText(ws, a.project));
     const request = input.parse({

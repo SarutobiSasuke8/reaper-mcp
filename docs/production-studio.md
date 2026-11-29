@@ -62,3 +62,13 @@ Pass the map path to `rebuild` with the saved project, named region, MIDI source
 ```json
 {"operation":"rebuild","map":"Mars reference map.json","project":"Red Procession.rpp","region":"Procession","source":"Procession theme","library":"Production Studio/Curated sources.json","patches":["Ribbon brass","Europa reflections","Chrome Relay"]}
 ```
+
+## Compare a single lead with an expressive stack
+
+Call `production_studio` with `operation: "layer_lead"`, the source project, library, region, MIDI track as `source`, one `core` layer and one to three `supports`. The first version plays the core alone. The second uses the same core and adds the supports. Each layer can name a role, reuse a saved patch, change octave, pan and level, or ride the level with an editable REAPER track-volume envelope.
+
+Expression points use quarter-note beats from the start of the selected region and gain in dB. Start at beat zero and put each subsequent point later in the same constant-tempo region. The normal track fader sets the balance. The envelope holds its first and last values outside its points. Separate tracks allow muting individual supports. The listening board matches the full mixes together and the isolated leads together. The receipt records both sets of levels.
+
+```json
+{"operation":"layer_lead","project":"Red Procession.rpp","source":"Procession theme","library":"Production Studio/Curated sources.json","region":"Procession","core":{"role":"Centre","patch":"Europa reflections"},"supports":[{"role":"Upper octave","patch":"Europa reflections","octave":1,"gainDb":-9,"pan":0.25,"expression":[{"beat":0,"gainDb":-18},{"beat":96,"gainDb":0}]}]}
+```

@@ -1,9 +1,16 @@
+import { type Controls, reviewPhrase } from "./musical-role.js";
 import path from "node:path";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { Workspace } from "./workspace.js";
 import { chunks, fail, label, namedTrack, section } from "./studio-project.js";
-import { board, excerpt, prepare, profile } from "./production-studio.js";
+import {
+  board,
+  diagnostics,
+  excerpt,
+  prepare,
+  profile,
+} from "./production-studio.js";
 import { readRpp, writeRpp } from "./rpp/index.js";
 import { songSchema, type Song } from "./song/model.js";
 import { decodeWav } from "./audio.js";
@@ -101,6 +108,7 @@ export function perform(
   style: "Connected" | "Rhythmic",
   groove?: Groove,
   ppq = defaultPpq,
+  direction?: Controls,
 ) {
   const head = source.slice(0, spec.preserveNotes).map((n) => ({ ...n }));
   if (
@@ -151,12 +159,22 @@ export function perform(
         : [0, 3, 5, 4, 7, 3, 0];
     const slots = positions
       .map((p, i) => ({ beat: start + (p * h.beats) / 8, i }))
-      .filter((s) => s.beat >= lockedEnd - 1e-8);
+      .filter(
+        (s) =>
+          s.beat >= lockedEnd - 1e-8 &&
+          (!direction ||
+            (s.beat >= start + direction.entry &&
+              s.beat < start + h.beats - direction.rest &&
+              (s.i % direction.stride === 0 || s.i === positions.length - 1))),
+      );
     for (const [j, slot] of slots.entries()) {
       const final = j === slots.length - 1,
         anchor = j === 0 || final || slot.i === 3;
       const previous = notes.at(-1)!,
-        aim = center + contour[slot.i]! + (phrase === 1 ? 2 : 0);
+        aim =
+          center +
+          contour[slot.i]! * (direction?.range ?? 1) +
+          (phrase === 1 ? 2 : 0);
       const stable = available.filter(
         (p) => ![1, 6, 11].includes((p - h.root + 12) % 12),
       );
@@ -180,7 +198,10 @@ export function perform(
         ),
       );
       const next = slots[j + 1]?.beat ?? start + h.beats;
-      const space = Math.round(next * ppq) - onset;
+      const space =
+        Math.round(
+          Math.min(next, start + h.beats - (direction?.rest ?? 0)) * ppq,
+        ) - onset;
       if (space <= 2) continue;
       const durationBeats = connected
         ? (next - beat) * (final ? 0.78 : 0.95)
@@ -199,7 +220,8 @@ export function perform(
           ppq *
             Math.max(
               floor,
-              durationBeats - Math.min(0.12, (shape.releaseMs / beatMs) * 0.16),
+              durationBeats * (direction?.gate ?? 1) -
+                Math.min(0.12, (shape.releaseMs / beatMs) * 0.16),
             ),
         ),
       );
@@ -212,7 +234,8 @@ export function perform(
           117,
           Math.max(
             60,
-            head[0]!.velocity -
+            head[0]!.velocity +
+              (anchor ? (direction?.accent ?? 0) : 0) -
               (final ? 12 : anchor ? 8 : 29) +
               (phrase % 2) * 3,
           ),
@@ -236,7 +259,12 @@ function sourceChunk(notes: Note[], length: number, bpm: number, ppq: number) {
   });
   return chunks(writeRpp(song), "SOURCE", 6)[0]!;
 }
-export async function runPerformance(ws: Workspace, a: Spec, dry: boolean) {
+export async function runPerformance(
+  ws: Workspace,
+  a: Spec,
+  dry: boolean,
+  direction?: Controls,
+) {
   const raw = (await ws.read(a.project)).toString("utf8").replaceAll("\r", ""),
     span = section(raw, a.region),
     length = span.end - span.start;
@@ -295,12 +323,32 @@ export async function runPerformance(ws: Workspace, a: Spec, dry: boolean) {
     ? await measureGroove(ws, { ...a.groove, bpm }, (length * bpm) / 60)
     : undefined;
   const plan = (shape: Envelope) =>
-    Object.fromEntries(
-      (["Connected", "Rhythmic"] as const).map((style) => [
-        style,
-        perform(a, source, bpm, shape, style, groove, ppq),
-      ]),
-    );
+    direction
+      ? Object.fromEntries([
+          [
+            "Baseline",
+            perform(a, source, bpm, shape, direction.style, groove, ppq),
+          ],
+          [
+            "Directed",
+            perform(
+              a,
+              source,
+              bpm,
+              shape,
+              direction.style,
+              groove,
+              ppq,
+              direction,
+            ),
+          ],
+        ])
+      : Object.fromEntries(
+          (["Connected", "Rhythmic"] as const).map((style) => [
+            style,
+            perform(a, source, bpm, shape, style, groove, ppq),
+          ]),
+        );
   if (dry)
     return {
       preview: true,
@@ -390,6 +438,15 @@ export async function runPerformance(ws: Workspace, a: Spec, dry: boolean) {
       probe: shape,
       sourceNoteCount: source.length,
       takes,
+      musicalReview: Object.fromEntries(
+        Object.entries(takes).map(([key, notes]) => [
+          key,
+          reviewPhrase(notes, ppq, a.harmony, a.preserveNotes),
+        ]),
+      ),
+      mix: Object.fromEntries(
+        inputs.map((i) => [i.file, { ...diagnostics(i.audio), ...i.input }]),
+      ),
       levels: copies.map((c) => c.report.output),
     };
     await writeFile(

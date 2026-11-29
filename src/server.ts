@@ -1,4 +1,5 @@
 import { refinement, runRefinement } from "./bar-refinement.js";
+import {musicalDirection,runDirection} from "./musical-direction.js";
 import { performancePass, runPerformance } from "./performance-pass.js";
 import { attachSkills } from "./skills.js";
 import { lab, runLab } from "./mix-lab.js";
@@ -268,6 +269,9 @@ export async function call(
     } else if(name==="reaper_run" && args.capability===refinement.name){
       if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
       value=await runRefinement(service.workspace,refinement.schema.parse(args.args),Boolean(args.dryRun));
+    } else if(name==="reaper_run" && args.capability===musicalDirection.name){
+      if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
+      value=await runDirection(service.workspace,musicalDirection.schema.parse(args.args),Boolean(args.dryRun));
     } else if(name==="reaper_run" && args.capability===performancePass.name){
       if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
       value=await runPerformance(service.workspace,performancePass.schema.parse(args.args),Boolean(args.dryRun));

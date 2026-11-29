@@ -1,0 +1,27 @@
+desc:Production Studio - instrument bus
+slider1:0<0,1,0.01>Parallel saturation
+slider2:0<0,0.75,0.01>Room return
+slider3:0<0,0.65,0.01>Tempo delay return
+slider4:0<0,1,0.01>Sidechain duck
+slider5:0.5<0.15,3,0.001>Quarter note (s)
+slider6:0<0,1,1{Insert,Return}>Routing
+in_pin:Left
+in_pin:Right
+in_pin:Detector left
+in_pin:Detector right
+out_pin:Left
+out_pin:Right
+@init
+size=524288; pos=0;
+@slider
+d=max(1,min(size-1,floor(slider5*.75*srate))); a=floor(.043*srate); b=floor(.071*srate);
+@sample
+l=spl0;r=spl1;
+det=max(abs(spl2),abs(spl3)); env+= (det-env)*(det>env ? 1-exp(-1/(.006*srate)) : 1-exp(-1/(.14*srate)));
+g=1/(1+slider4*env*8);
+l=(l+slider1*((2*l)/(1+abs(2*l))-l))*g;r=(r+slider1*((2*r)/(1+abs(2*r))-r))*g;
+j=(pos-d+size)%size; dl=j[0];dr=(j+size)[0]; pos[0]=l+.32*dr;(pos+size)[0]=r+.32*dl;
+ja=(pos-a+size)%size+size*2;jb=(pos-b+size)%size+size*3;
+al+=.34*(ja[0]-al);ar+=.32*(jb[0]-ar);
+(pos+size*2)[0]=l+.51*ar+.18*al;(pos+size*3)[0]=r+.48*al-.2*ar;
+spl0=(1-slider6)*l+slider3*dl+slider2*al;spl1=(1-slider6)*r+slider3*dr+slider2*ar;pos=(pos+1)%size;

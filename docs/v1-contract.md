@@ -119,3 +119,10 @@ Run `node scripts/phrase-check.mjs` after building for a native Windows audition
 ## Fathom Atelier
 
 The experimental `fathom_arp_studio` capability designs editable arps and auditions Fathom patches and layers over the same backing. See the [Fathom Atelier workflow](fathom-atelier.md).
+
+## Melody and audible timing
+
+Enable editing and call `edit_melodic_phrase` with a monophonic MIDI note list and a half-open beat window (`from`, `to`). Both operations return three full note lists without writing to the project. Use a new REAPER take or `live_insert_midi` to audition one. Notes outside the edit window keep their pitches, velocities, channels, onsets and durations. Cuts through an existing note are rejected.
+
+* `answers` develops a supplied `theme` into a mirrored answer, a rising answer and a delayed, sparse echo. The chord list contains one symbol per 4/4 bar from project beat zero. Choose the tonic pitch class, scale, MIDI register, final chord degree and trailing breath in beats. To keep the theme, include its notes in the original note list and select the subsequent answer bars. An empty original answer span is supported.
+* `timing` compares the existing performance, an attack-adjusted performance and a shorter gate. Supply BPM and the patch's estimated `attackMs`, which can be measured with the phrase workbench's `measure_attack` on a dry isolated note. `bloomMs` sets the desired audible delay after the beat. `strength` blends the onset shift, and `gate` scales only the shorter-gate version. Offsets are reported in milliseconds after clipping to the edit window. Slow patches can have different attacks at different pitches and velocities.

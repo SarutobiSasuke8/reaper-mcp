@@ -264,6 +264,7 @@ export async function runPerformance(
   a: Spec,
   dry: boolean,
   direction?: Controls,
+  baselineControls?: Controls,
 ) {
   const raw = (await ws.read(a.project)).toString("utf8").replaceAll("\r", ""),
     span = section(raw, a.region),
@@ -327,7 +328,16 @@ export async function runPerformance(
       ? Object.fromEntries([
           [
             "Baseline",
-            perform(a, source, bpm, shape, direction.style, groove, ppq),
+            perform(
+              a,
+              source,
+              bpm,
+              shape,
+              direction.style,
+              groove,
+              ppq,
+              baselineControls,
+            ),
           ],
           [
             "Directed",

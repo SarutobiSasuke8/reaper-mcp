@@ -78,7 +78,7 @@ test("only independent development feedback transfers and pending votes remain u
     );
     const bench = async () => {
       const r = await run({ operation: "benchmark", trials: ["trial.json"] });
-      assert.ok(r.development);
+      assert.ok("development" in r && r.development);
       return r.development;
     };
     assert.equal((await bench()).directedKeepRate, null);
@@ -108,7 +108,7 @@ test("only independent development feedback transfers and pending votes remain u
         },
         true,
       );
-      assert.ok(r.plan);
+      assert.ok("plan" in r && r.plan);
       return r.plan;
     };
     assert.equal((await plan("Elsewhere")).controls.stride, 2);

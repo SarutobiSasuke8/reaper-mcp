@@ -6,18 +6,32 @@ import { performancePass, runPerformance } from "./performance-pass.js";
 import { controls, role, roleControls, trait } from "./musical-role.js";
 import { Workspace } from "./workspace.js";
 import { board } from "./production-studio.js";
-
 import { ToolError } from "./errors.js";
 
 const label = z.string().trim().min(1).max(256),
   file = z.string().min(1),
   split = z.enum(["development", "holdout"]);
 const identity = z.object({ cue: label, family: label, role, split });
-const brief = identity.extend({ intent: label, spec: performancePass.schema });
+const comparison = z.enum(["role", "feedback"]).default("role");
+const brief = identity.extend({
+  comparison,
+  intent: label,
+  spec: performancePass.schema,
+});
+const rating = z.number().int().min(1).max(5);
 const score = z
   .object({
     decision: z.enum(["keep", "edit", "reject"]),
     editMinutes: z.number().nonnegative().optional(),
+    ratings: z
+      .object({
+        roleFit: rating,
+        harmony: rating,
+        phrasing: rating,
+        mixClarity: rating,
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 const vote = z.object({
@@ -75,10 +89,12 @@ const storedPlan = brief.extend({
   ),
 });
 const trialSchema = identity.extend({
+  comparison,
   version: z.literal(1),
   A: z.enum(["Baseline", "Directed"]),
   planHash: label,
-  id: label.optional(),
+  id: file.optional(),
+  policy: z.literal("musical-direction-v1").default("musical-direction-v1"),
 });
 const feedbackSchema = identity.merge(vote).extend({ trialHash: label });
 const json = (x: unknown) => JSON.stringify(x, null, 2),
@@ -140,6 +156,13 @@ export async function runDirection(
       controls: controls(a.role, tallied),
       evidence,
     });
+    if (
+      a.comparison === "feedback" &&
+      json(plan.controls) === json(controls(a.role, []))
+    )
+      throw new Error(
+        "A feedback comparison needs transferable advice that changes the role controls",
+      );
     if (!dry) await ws.writeNew(a.output, json(plan));
     return { plan, output: a.output, preview: dry };
   }
@@ -148,7 +171,13 @@ export async function runDirection(
       p = storedPlan.parse(parsed(raw));
     if (hash(await ws.read(p.spec.project)) !== p.projectHash)
       throw new Error("Source project changed since planning");
-    const r = await runPerformance(ws, p.spec, dry, p.controls);
+    const r = await runPerformance(
+      ws,
+      p.spec,
+      dry,
+      p.controls,
+      p.comparison === "feedback" ? controls(p.role, []) : undefined,
+    );
     if (!("folder" in r)) return r;
     const names = ["Listen A", "Listen B"],
       A = randomInt(2) === 0 ? "Baseline" : "Directed";
@@ -177,6 +206,8 @@ export async function runDirection(
     return {
       trial,
       compare,
+      intent: p.intent,
+      gesture: p.gesture,
       clips: names.map((n) => r.folder + "/" + n + ".wav"),
     };
   }
@@ -186,9 +217,12 @@ export async function runDirection(
     const feedback = feedbackSchema.parse({ ...t, ...a, trialHash: hash(raw) }),
       output = "direction-feedback-" + hash(raw) + ".json";
     if (!dry) await ws.writeNew(output, json(feedback));
+    const chosen =
+      a.preferred === "A" ? t.A : a.preferred === "B" ? other(t.A) : undefined;
     return {
       output,
       preview: dry,
+      editableProject: chosen ? adjacent(a.trial, chosen + ".rpp") : null,
       preferredVersion:
         a.preferred === "A"
           ? t.A
@@ -205,10 +239,14 @@ export async function runDirection(
   };
   const rows: Row[] = [],
     families = new Set<string>();
+  let method: string | undefined;
   for (const f of a.trials) {
     const raw = await ws.read(f),
       t = trialSchema.parse(parsed(raw)),
       family = key(t.family);
+    if (method && method !== t.comparison)
+      throw new Error("Benchmark one comparison method at a time");
+    method = t.comparison;
     if (families.has(family))
       throw new Error("Use one trial per independent cue family");
     families.add(family);
@@ -286,6 +324,7 @@ export async function runDirection(
     };
   };
   return {
+    comparison: method,
     development: summarize("development"),
     holdout: summarize("holdout"),
     rows,

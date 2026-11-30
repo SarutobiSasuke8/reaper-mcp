@@ -549,6 +549,7 @@ export async function runRenderJob(job: RenderJob, workspace: Workspace, timeout
       ...renderArgs,
     ],
     timeout,
+    path.join(folder, stemTrack ? "stem.wav" : "mix.wav"),
   );
   const output = path.join(folder, stemTrack ? "stem.wav" : "mix.wav");
   if ((await stat(output).catch(() => ({ size: 0 }))).size <= 44)

@@ -18,7 +18,7 @@ export const lintCapability = {
   toolset: "editing",
   modes: ["live"],
   description:
-    "Check the live arrangement's notes for musical problems and return findings with a fix for each. Reads every unmuted MIDI track and reports harsh clashes between parts on strong beats, two melodies competing, parts masking the lead's register, notes outside the key, bars that are too busy or empty, and a lead with no recurring idea. Changes nothing. Roles are guessed from track names and from the notes; pass roles as {\"<track index>\": role} to correct them, and key (for example \"D minor\") to check against the key you intend. Findings are error, warning or note; pass is false when there is an error, or a warning with strict. Assumes 4/4.",
+    "Check the live arrangement's notes for musical problems and return findings with a fix for each. Reads every unmuted MIDI track and reports harsh clashes between parts on strong beats, two melodies competing, parts masking the lead's register, notes outside the key, bars that are too busy or empty, and a lead with no recurring idea. Changes nothing. Roles are guessed from track names and from the notes; pass roles as {\"<track index>\": role} to correct them, and key (for example \"D minor\") to check against the key you intend. Findings are error, warning or note; pass is false when there is an error, or a warning with strict. Assumes 4/4. Bars follow the time signature at the start of the project. Keyswitch notes (very short notes far outside the part's range) are ignored.",
   schema: z
     .object({
       key: z.string().min(1).max(40).regex(/^[^\r\n\x00]+$/).optional(),
@@ -34,11 +34,32 @@ export type LiveNote = { startBeat: number; endBeat: number; pitch: number; velo
 export type LintTrack = { index: number; name: string; declared?: string; notes: LiveNote[] };
 
 // Pure step: build the lint model from live notes and run the checks. Exported for unit tests.
-export function lintTracks(tracks: LintTrack[], options: { key?: string; strict?: boolean } = {}) {
+// A keyswitch is a very short note far outside the part's playing range: live_insert_performance writes them at
+// 0.025 beats. They select a technique and make no sound, so they must not count as melody, range or leaps.
+const KEYSWITCH_MAX_BEATS = 0.06;
+const KEYSWITCH_MIN_DISTANCE = 12;
+export function withoutKeyswitches(notes: LiveNote[]): LiveNote[] {
+  const musical = notes.filter((n) => n.endBeat - n.startBeat >= KEYSWITCH_MAX_BEATS).map((n) => n.pitch).sort((a, b) => a - b);
+  if (!musical.length) return notes;
+  const median = musical[Math.floor(musical.length / 2)]!;
+  return notes.filter((n) => n.endBeat - n.startBeat >= KEYSWITCH_MAX_BEATS || Math.abs(n.pitch - median) < KEYSWITCH_MIN_DISTANCE);
+}
+export type Meter = { numerator: number; denominator: number };
+export function lintTracks(tracks: LintTrack[], options: { key?: string; strict?: boolean; meter?: Meter } = {}) {
   let lastBeat = 0;
+  // Bars are counted in the project's own time signature. 4/4 keeps the model exactly as before.
+  const meter = options.meter ?? { numerator: 4, denominator: 4 };
+  const common = meter.numerator === 4 && meter.denominator === 4;
+  const beatsPerBar = common ? BEATS_PER_BAR : (meter.numerator * 4) / meter.denominator;
+  let keyswitchNotesIgnored = 0;
+  tracks = tracks.map((t) => {
+    const notes = withoutKeyswitches(t.notes);
+    keyswitchNotesIgnored += t.notes.length - notes.length;
+    return { ...t, notes };
+  });
   const model = {
-    ticksPerBar: TICKS_PER_BEAT * BEATS_PER_BAR,
-    meter: { numerator: 4, denominator: 4 },
+    ticksPerBar: Math.round(TICKS_PER_BEAT * beatsPerBar),
+    meter: common ? { numerator: 4, denominator: 4 } : [meter.numerator, meter.denominator],
     bars: 1,
     tracks: tracks.map((t) => {
       // A role given by the caller, or read from the track name, counts as declared; otherwise the lint infers it from the notes.
@@ -57,7 +78,7 @@ export function lintTracks(tracks: LintTrack[], options: { key?: string; strict?
       };
     }),
   };
-  model.bars = Math.max(1, Math.ceil(lastBeat / BEATS_PER_BAR - 1e-9));
+  model.bars = Math.max(1, Math.ceil(lastBeat / beatsPerBar - 1e-9));
   let lint: any;
   try {
     lint = lintModel(model, { key: options.key, strict: options.strict ?? false });
@@ -83,6 +104,8 @@ export function lintTracks(tracks: LintTrack[], options: { key?: string; strict?
     score: qualityScore(lint).score as number,
     key: lint.key,
     bars: lint.bars as number,
+    meter,
+    keyswitchNotesIgnored,
     roles: (lint.roles as any[]).map((r, i) => ({
       index: tracks[i]!.index,
       track: r.track as string,
@@ -107,5 +130,9 @@ export async function lintArrangement(bridge: LiveBridge, a: Args) {
     if (notes.length) tracks.push({ index: i, name: all[i]!.name, declared: a.roles[String(i)], notes });
   }
   if (!tracks.length) throw new ToolError("invalid_state", "No unmuted MIDI notes to check; audio items are not linted");
-  return lintTracks(tracks, { key: a.key, strict: a.strict });
+  // The time signature in force at the start of the project; later changes are not followed.
+  const map = (await bridge.get("/project/tempo_map")) as { beatsPerBar?: number; markers?: { beat: number; timeSignature?: Meter }[] };
+  const first = (map.markers ?? []).find((m) => m.timeSignature && m.beat <= 0.001)?.timeSignature;
+  const meter: Meter = first ?? { numerator: Math.max(1, Math.round(map.beatsPerBar ?? 4)), denominator: 4 };
+  return lintTracks(tracks, { key: a.key, strict: a.strict, meter });
 }

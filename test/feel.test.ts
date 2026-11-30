@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { grooveCapability, grooveEdits, swingTemplates, type ClipNote } from "../src/groove.js";
-import { lintCapability, lintTracks, type LiveNote } from "../src/lint.js";
+import { lintCapability, lintTracks, type LiveNote, withoutKeyswitches } from "../src/lint.js";
 import { buildPiece, composeSchemas } from "../src/compose.js";
 
 const sixteenths = (count: number, pitch = 42, velocity = 80): ClipNote[] =>
@@ -88,6 +88,18 @@ test("the lint passes a composed piece and flags clashing, competing parts with 
   const given = lintTracks([{ index: 0, name: "Track 1", declared: "pad", notes: line(60) }, { index: 1, name: "Track 2", declared: "lead", notes: line(84) }]);
   assert.deepEqual(given.roles.map((r) => [r.role, r.source]), [["pad", "given"], ["lead", "given"]]);
   assert.throws(() => lintTracks(tracks, { key: "H minor" }));
+  // Bars follow the time signature: 24 quarter-note beats are 6 bars of 4/4 and 8 bars of 6/8.
+  const waltz: LiveNote[] = Array.from({ length: 24 }, (_, i) => ({ startBeat: i, endBeat: i + 0.9, pitch: 67 + (i % 5), velocity: 90 }));
+  assert.equal(lintTracks([{ index: 0, name: "Lead", notes: waltz }]).bars, 6);
+  const six = lintTracks([{ index: 0, name: "Lead", notes: waltz }], { meter: { numerator: 6, denominator: 8 } });
+  assert.equal(six.bars, 8);
+  assert.deepEqual(six.meter, { numerator: 6, denominator: 8 });
+  // Keyswitches are not melody: without them the lead no longer spans four octaves.
+  const switched: LiveNote[] = [{ startBeat: 0, endBeat: 0.025, pitch: 36, velocity: 100 }, ...waltz.map((n) => ({ ...n, startBeat: n.startBeat + 0.1, endBeat: n.endBeat + 0.1 }))];
+  const keyed = lintTracks([{ index: 0, name: "Lead", notes: switched }]);
+  assert.equal(keyed.keyswitchNotesIgnored, 1);
+  assert.ok(!keyed.findings.some((f) => f.rule === "lead.range"));
+  assert.equal(withoutKeyswitches(waltz).length, waltz.length);
   lintCapability.schema.parse({ roles: { "3": "counter" }, key: "D dorian", strict: true });
   assert.throws(() => lintCapability.schema.parse({ roles: { x: "lead" } }));
 });

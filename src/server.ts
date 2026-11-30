@@ -1,3 +1,4 @@
+import { attachSkills } from "./skills.js";
 import { lab, runLab } from "./mix-lab.js";
 import { arrangement, runArrangement } from "./arrangement.js";
 import { studio, runStudio } from "./production-studio.js";
@@ -580,5 +581,6 @@ export function createMcpServer(service: ReaperService): McpServer {
       },
     );
   }
+  attachSkills(server);
   return server;
 }

@@ -1,3 +1,5 @@
+import { lab, runLab } from "./mix-lab.js";
+import { arrangement, runArrangement } from "./arrangement.js";
 import { studio, runStudio } from "./production-studio.js";
 import { assembleStemMix, stemMixCapability } from "./stem-mix.js";
 import { melodicEdit, editMelody } from "./melodic-edit.js";
@@ -244,6 +246,12 @@ export async function call(
         const offset=Number(args.offset??0);
         value=name==="reaper_get"?jobs:{total:jobs.length,offset,items:jobs.slice(offset,offset+Number(args.limit))};
       }
+    } else if(name==="reaper_run" && args.capability===lab.name){
+      if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
+      value=await runLab(service.workspace,lab.schema.parse(args.args),Boolean(args.dryRun));
+    } else if(name==="reaper_run" && args.capability===arrangement.name){
+      if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
+      value=await runArrangement(service.workspace,arrangement.schema.parse(args.args),Boolean(args.dryRun));
     } else if(name==="reaper_run" && args.capability===studio.name){
       if(!service.enabled.has("editing")) throw new ToolError("toolset_disabled","Enable the editing toolset first");
       value=await runStudio(service.workspace,studio.schema.parse(args.args),Boolean(args.dryRun));

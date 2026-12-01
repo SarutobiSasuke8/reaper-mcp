@@ -1,4 +1,4 @@
-import { access, mkdtemp, writeFile, stat } from "node:fs/promises";
+import { access, mkdtemp, open, writeFile, stat } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { writeRpp } from "./rpp/index.js";
@@ -29,10 +29,31 @@ export function isolatedIni(platform = process.platform): string {
     ? "[REAPER]\nrenderclosewhendone=1\n[audioconfig]\nmode=4\ndummy_srate=44100\ndummy_blocksize=1024\n"
     : "[REAPER]\naudiomode=0\nrenderclosewhendone=1\n";
 }
+// REAPER finalises the RIFF header when a render ends, so a header whose size field matches the file is a finished
+// file. Some plugins (Kontakt among them) make REAPER exit with an error after the render has completed.
+export async function wavComplete(file: string): Promise<boolean> {
+  let handle;
+  try {
+    handle = await open(file, "r");
+    const { size } = await handle.stat();
+    if (size <= 44) return false;
+    const head = Buffer.alloc(12);
+    await handle.read(head, 0, 12, 0);
+    if (head.toString("latin1", 8, 12) !== "WAVE") return false;
+    const tag = head.toString("latin1", 0, 4);
+    if (tag === "RF64") return true;
+    return tag === "RIFF" && head.readUInt32LE(4) === size - 8;
+  } catch {
+    return false;
+  } finally {
+    await handle?.close();
+  }
+}
 export async function runProcess(
   executable: string,
   args: string[],
   timeoutMs: number,
+  completeOutput?: string,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const child = spawn(executable, args, {
@@ -58,9 +79,13 @@ export async function runProcess(
             "REAPER timed out; a device, plugin or evaluation dialogue may require attention",
           ),
         );
-      else if (code !== 0)
-        reject(new ToolError("render_failed", "REAPER exited unsuccessfully"));
-      else resolve();
+      else if (code !== 0) {
+        const failed = () =>
+          reject(new ToolError("render_failed", "REAPER exited unsuccessfully"));
+        if (completeOutput)
+          wavComplete(completeOutput).then((done) => (done ? resolve() : failed()), failed);
+        else failed();
+      } else resolve();
     });
   });
 }
@@ -144,6 +169,7 @@ export async function renderSong(
         "-close:nosave:exit",
       ],
       remaining,
+      path.join(folder, `${job.name}.wav`),
     );
     const output = path.join(folder, `${job.name}.wav`);
     let size = 0;

@@ -377,6 +377,8 @@ export class ReaperService {
       return {
         name: cap.name,
         toolset: cap.toolset,
+        // Rules a JSON schema cannot express (for example "give exactly one of fxGuid or fxName") are stated here.
+        description: cap.description,
         schema: z.toJSONSchema(cap.schema),
         modes: cap.modes,
         maturity: cap.maturity,

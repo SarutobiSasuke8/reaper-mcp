@@ -5,6 +5,7 @@ local root = os.getenv("REAPER_MCP_BRIDGE_DIR") or (reaper.GetResourcePath() .. 
 reaper.RecursiveCreateDirectory(root, 0)
 local PROTOCOL = 3
 local MAX_REQUEST = 1048576
+local unreadable = {}
 local MAX_EVENTS = 2048
 local MAX_BATCH = 64
 local session = tostring(reaper.time_precise()) .. ":" .. tostring({})
@@ -96,6 +97,11 @@ local function decode(s)
   return v
 end
 local function clean(err) return (tostring(err):gsub("^.-:%d+: ","")):sub(1,300) end
+local function open_projects()
+  local n=0
+  while reaper.EnumProjects(n,"") do n=n+1 end
+  return n
+end
 
 -- Files and project identity --------------------------------------------
 local function atomic(name, content)
@@ -441,7 +447,7 @@ local function get_value(p, object_path, region)
   if object_path=="/project/transport" then return transport_view(p) end
   if object_path=="/project/tempo_map" then return tempo_map(p) end
   if object_path=="/markers" then return marker_views(p) end
-  if object_path=="/project" then return {name=reaper.GetProjectName(p),tempo=reaper.Master_GetTempo(),trackCount=reaper.CountTracks(p)} end
+  if object_path=="/project" then return {name=reaper.GetProjectName(p),tempo=reaper.Master_GetTempo(),trackCount=reaper.CountTracks(p),openProjects=open_projects()} end
   if object_path=="/project/tempo" then return reaper.Master_GetTempo() end
   if object_path=="/tracks" then
     assert(reaper.CountTracks(p)<=256,"Track limit exceeded; use individual track paths")
@@ -777,9 +783,29 @@ define("live_set_fx_parameter",{undo=true,batch=true},function(p,a,result,ctx)
   end
 end)
 
-define("project_new",{},function(p,a)
+-- A new project opens in a new tab, so the previous project and every plugin it loaded would otherwise stay in
+-- memory for the life of the session. Close the previous tab when nothing can be lost: REAPER reports it unmodified
+-- (saved, or never changed). A modified project is kept, because closing it would raise a save prompt, and the
+-- result says so.
+local function release_previous(prev,result)
+  local current=reaper.EnumProjects(-1,"")
+  if prev and prev~=current and reaper.ValidatePtr(prev,"ReaProject*") then
+    if reaper.IsProjectDirty(prev)==0 then
+      reaper.SelectProjectInstance(prev)
+      reaper.Main_OnCommand(40860,0)
+      reaper.SelectProjectInstance(current)
+      result.previousProject="closed"
+    else
+      result.previousProject="kept"
+      result.previousProjectReason="It has unsaved changes. Save it, then open or create the next project, to release its plugins."
+    end
+  end
+  result.openProjects=open_projects()
+end
+define("project_new",{},function(p,a,result)
   local tempo=num(a.tempo,20,300)
-  return function() reaper.Main_OnCommand(40859,0); reaper.SetCurrentBPM(0,tempo,true) end
+  -- No undo point for the starting tempo: an untouched new project then stays unmodified and can be released later.
+  return function() reaper.Main_OnCommand(40859,0); reaper.SetCurrentBPM(0,tempo,false); release_previous(p,result) end
 end)
 
 local function project_file(a,result)
@@ -791,7 +817,7 @@ end
 define("project_open",{},function(p,a,result)
   local filename=project_file(a,result)
   local f=assert(io.open(filename,"rb"),"Project missing");f:close()
-  return function() reaper.Main_OnCommand(40859,0); reaper.Main_openProject(filename) end
+  return function() reaper.Main_OnCommand(40859,0); reaper.Main_openProject(filename); release_previous(p,result) end
 end)
 define("project_save",{},function(p,a,result)
   local filename=project_file(a,result)
@@ -1493,13 +1519,22 @@ local function loop()
       local claimed=root.."/"..name..".working"
       if os.rename(root.."/"..name,claimed) then
         local f=io.open(claimed,"rb")
-        local raw=f and f:read(MAX_REQUEST+1) or ""
+        -- Another process (an indexer or virus scanner) can hold a just-renamed file for a moment. Put the request
+        -- back and try again on a later tick; give up with a distinct error after about a second of attempts.
+        if not f then
+          unreadable[name]=(unreadable[name] or 0)+1
+          if unreadable[name]<40 and os.rename(claimed,root.."/"..name) then break end
+        end
+        local raw=f and f:read(MAX_REQUEST+1) or nil
         if f then f:close() end
+        unreadable[name]=nil
         os.remove(claimed)
         local id=name:sub(1,-9)
         if #id==36 then
           local ok,result,deadline
-          if #raw==0 or #raw>MAX_REQUEST then ok,result=false,"Request is empty or exceeds 1 MB"
+          if raw==nil then ok,result=false,"Request file could not be read; nothing was changed, retry the call"
+          elseif #raw==0 then ok,result=false,"Request is empty; nothing was changed, retry the call"
+          elseif #raw>MAX_REQUEST then ok,result=false,"Request exceeds 1 MB"
           else
             local parsed,req=pcall(decode,raw)
             if not parsed then ok,result=false,req

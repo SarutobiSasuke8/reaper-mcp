@@ -192,6 +192,21 @@ const definitions = {
     }),
   },
 };
+function isCapability(subject: string): boolean {
+  return capabilityCatalogue.some((c) => c.name === subject);
+}
+
+// Validation rules that a JSON schema cannot express (for example "give exactly one of fxGuid or fxName") are only
+// visible in the validator's own messages, so include them. Values are never echoed, only field paths and rule text.
+export function describeInvalidInput(error: z.ZodError): string {
+  const parts = error.issues.slice(0, 4).map((issue) => {
+    const where = issue.path.length ? issue.path.join(".") + ": " : "";
+    return (where + issue.message).replace(/[\r\n]+/g, " ").slice(0, 160);
+  });
+  const more = error.issues.length > 4 ? ` (+${error.issues.length - 4} more)` : "";
+  return "Input does not match the described schema" + (parts.length ? ": " + parts.join("; ") + more : "");
+}
+
 export const TOOL_CONTRACTS = Object.fromEntries(
   Object.entries(definitions).map(([name, d]) => [
     name,
@@ -418,12 +433,14 @@ export async function call(
           value = {
             supportedModes: ["offline", "live"],
             definition: service.describe(args.subject as string),
-            live: {
+            // The path list is the same for every subject, so a capability gets a pointer to it instead of a copy.
+            live: isCapability(args.subject as string) ? { paths: 'Describe "/project" for the readable and settable live paths' } : {
               get: [
                 "/project",
                 "/project/tempo",
                 "/project/tempo_map",
                 "/project/transport",
+                "/project/master/fx",
                 "/markers",
                 "/tracks/{index}/items",
                 "/tracks/{index}/items/{item}",
@@ -541,7 +558,7 @@ export async function call(
       error instanceof ToolError
         ? error.message
         : error instanceof z.ZodError
-          ? "Input does not match the described schema"
+          ? describeInvalidInput(error)
           : "Operation failed; inspect local inputs and server configuration";
     return {
       isError: true,

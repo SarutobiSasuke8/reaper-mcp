@@ -4,6 +4,16 @@
 
 See the [support contract](docs/v1-contract.md) for stable and experimental capabilities.
 
+Fixes found while building two orchestral pieces through the server on 30 November 2026:
+
+- New and open no longer leave every earlier project loaded. Each opened a new tab and kept the previous project and its plugins in memory; a long session reached 47 tabs and sample players ran out of memory. The tab that was left is now closed when REAPER reports it unmodified. A tab with unsaved changes is kept, and the result says so (`previousProject`, `previousProjectReason`). `/project` and both results report `openProjects`. The starting tempo of a new project no longer creates an undo point, so an untouched new project counts as unmodified.
+- A render is no longer reported as failed when REAPER exits with an error after writing a complete WAV, which happens with Kontakt loaded. The file counts as complete when its RIFF header has been finalised.
+- A request file that cannot be opened at first (another process holding it for a moment) is retried on later ticks. It was answered as "Request is empty or exceeds 1 MB". The three cases now have separate messages, and the unreadable and empty cases say that nothing was changed.
+- An invalid-input error names the rule that was broken, for example "Give exactly one of fxGuid or fxName". Values are not echoed. `reaper_describe` returns a capability's description, where such rules are stated.
+- `reaper_describe` no longer repeats the list of live paths for every capability; describe `/project` to get it. The list now includes `/project/master/fx`.
+- `live_lint_arrangement` counts bars in the time signature at the start of the project instead of assuming 4/4, and ignores keyswitch notes, which were being judged as melody. The result reports `meter` and `keyswitchNotesIgnored`.
+- Documentation: clip and edit limits are 2048 events and 1 MB, not 128 events and 16 KB.
+
 - Package acceptance includes upgrading a saved alpha.6 workspace. Health and discovery expose bridge compatibility, capability maturity and named acceptance checks.
 - Experimental saved-project auditions retain editable candidates, matched listening copies and a selection receipt. The approved passage can be checked against a fresh full render.
 - Experimental render jobs support status, cancellation and retry. Instrument probes measure a test note before and after restarting REAPER.

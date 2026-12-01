@@ -7,6 +7,7 @@ import { LiveBridge } from "./live.js";
 import { lintModel, qualityScore } from "../../vendor/lmms-mcp/tools/arranger-lint.mjs";
 // @ts-ignore Vendored JavaScript deliberately remains byte-identical to its source.
 import { guessRole } from "../../vendor/lmms-mcp/tools/balance.mjs";
+import { finishFindings } from "./finish-rules.js";
 
 const TICKS_PER_BEAT = 48;
 const BEATS_PER_BAR = 4;
@@ -18,13 +19,15 @@ export const lintCapability = {
   toolset: "editing",
   modes: ["live"],
   description:
-    "Check the live arrangement's notes for musical problems and return findings with a fix for each. Reads every unmuted MIDI track and reports harsh clashes between parts on strong beats, two melodies competing, parts masking the lead's register, notes outside the key, bars that are too busy or empty, and a lead with no recurring idea. Changes nothing. Roles are guessed from track names and from the notes; pass roles as {\"<track index>\": role} to correct them, and key (for example \"D minor\") to check against the key you intend. Findings are error, warning or note; pass is false when there is an error, or a warning with strict. Assumes 4/4. Bars follow the time signature at the start of the project. Keyswitch notes (very short notes far outside the part's range) are ignored.",
+    "Check the live arrangement's notes for musical problems and return findings with a fix for each. Reads every unmuted MIDI track and reports harsh clashes between parts on strong beats, two melodies competing, parts masking the lead's register, notes outside the key, bars that are too busy or empty, and a lead with no recurring idea. Changes nothing. Roles are guessed from track names and from the notes; pass roles as {\"<track index>\": role} to correct them, and key (for example \"D minor\") to check against the key you intend. Findings are error, warning or note; pass is false when there is an error, or a warning with strict. Assumes 4/4. Bars follow the time signature at the start of the project. Keyswitch notes (very short notes far outside the part's range) are ignored. Also runs the finish rules: a bass above the chords, bass leaps over an octave, sections copied almost note for note, a part with one rhythm throughout, flat velocities between sections (sectionBars long) and a fixed timing offset; pass loopEndBeat (the loop point in beats) to flag dead air before the loop restarts. Bars count from zero. For a saved project or a rendered WAV use check_finished_piece.",
   schema: z
     .object({
       key: z.string().min(1).max(40).regex(/^[^\r\n\x00]+$/).optional(),
       roles: z.record(z.string().regex(/^(0|[1-9][0-9]{0,2})$/), z.enum(roleNames)).default({}),
       tracks: z.array(z.number().int().min(0).max(255)).min(1).max(MAX_TRACKS).optional(),
       strict: z.boolean().default(false),
+      loopEndBeat: z.number().positive().max(100000).optional(),
+      sectionBars: z.number().int().min(2).max(64).default(8),
     })
     .strict(),
 };
@@ -45,7 +48,8 @@ export function withoutKeyswitches(notes: LiveNote[]): LiveNote[] {
   return notes.filter((n) => n.endBeat - n.startBeat >= KEYSWITCH_MAX_BEATS || Math.abs(n.pitch - median) < KEYSWITCH_MIN_DISTANCE);
 }
 export type Meter = { numerator: number; denominator: number };
-export function lintTracks(tracks: LintTrack[], options: { key?: string; strict?: boolean; meter?: Meter } = {}) {
+export type LintOptions = { key?: string; strict?: boolean; meter?: Meter; bpm?: number; endBeat?: number; loop?: boolean; sectionBars?: number };
+export function lintTracks(tracks: LintTrack[], options: LintOptions = {}) {
   let lastBeat = 0;
   // Bars are counted in the project's own time signature. 4/4 keeps the model exactly as before.
   const meter = options.meter ?? { numerator: 4, denominator: 4 };
@@ -84,6 +88,17 @@ export function lintTracks(tracks: LintTrack[], options: { key?: string; strict?
     lint = lintModel(model, { key: options.key, strict: options.strict ?? false });
   } catch (error) {
     throw new ToolError("invalid_input", String((error as Error)?.message ?? error).slice(0, 300));
+  }
+  // Finish rules (src/finish-rules.ts) run on the same notes with the roles the vendored lint settled on.
+  const settled = (lint.roles as any[]).map((r) => (r.role === "texture" ? "pad" : String(r.role)));
+  const extra = finishFindings(tracks.map((t, i) => ({ name: t.name, role: settled[i] ?? "harmony", notes: t.notes })), {
+    beatsPerBar, bars: lint.bars as number, bpm: options.bpm, endBeat: options.endBeat, loop: options.loop, sectionBars: options.sectionBars,
+  });
+  if (extra.length) {
+    const order: Record<string, number> = { error: 0, warning: 1, note: 2 };
+    lint.findings = [...lint.findings, ...extra].sort((a: any, b: any) => order[a.severity]! - order[b.severity]!);
+    for (const f of extra) lint.counts[f.severity]++;
+    lint.pass = lint.counts.error === 0 && (!lint.strict || lint.counts.warning === 0);
   }
   const indexOf = new Map(tracks.map((t) => [t.name, t.index]));
   const findings = (lint.findings as any[]).map((f) => ({
@@ -131,8 +146,10 @@ export async function lintArrangement(bridge: LiveBridge, a: Args) {
   }
   if (!tracks.length) throw new ToolError("invalid_state", "No unmuted MIDI notes to check; audio items are not linted");
   // The time signature in force at the start of the project; later changes are not followed.
-  const map = (await bridge.get("/project/tempo_map")) as { beatsPerBar?: number; markers?: { beat: number; timeSignature?: Meter }[] };
+  const map = (await bridge.get("/project/tempo_map")) as { projectBpm?: number; beatsPerBar?: number; markers?: { beat: number; bpm?: number; timeSignature?: Meter }[] };
   const first = (map.markers ?? []).find((m) => m.timeSignature && m.beat <= 0.001)?.timeSignature;
   const meter: Meter = first ?? { numerator: Math.max(1, Math.round(map.beatsPerBar ?? 4)), denominator: 4 };
-  return lintTracks(tracks, { key: a.key, strict: a.strict, meter });
+  // Timing in milliseconds uses the tempo at the start; later tempo changes are not followed.
+  const bpm = (map.markers ?? []).find((m) => m.beat <= 0.001)?.bpm ?? map.projectBpm;
+  return lintTracks(tracks, { key: a.key, strict: a.strict, meter, bpm, endBeat: a.loopEndBeat, loop: a.loopEndBeat !== undefined, sectionBars: a.sectionBars });
 }

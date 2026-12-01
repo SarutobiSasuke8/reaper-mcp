@@ -448,6 +448,9 @@ export function analyze(audio, { sections = [], pitch = false, expectedBpm, expe
   const report = {
     pump,
     lowEnd: lowEndMono(audio),
+    bandWidth: sampleRate > 2 * bandWidthHighCut
+      ? bandWidth(audio)
+      : emptyBandWidth(audio.channels.length === 2),
     arrangement,
     rhythm,
     key,
@@ -490,6 +493,9 @@ export function advise(report, { loop = false, targetLufs } = {}) {
   const notes = [];
   const lowEnd = report.lowEnd;
   if (lowEnd && lowEnd.stereo && !lowEnd.monoLowEnd) notes.push('The low end below 120 Hz is not mono-safe: centre the bass and kick or narrow the low band.');
+  if (report.bandWidth?.stereo && report.bandWidth.widthRising === false) {
+    notes.push('The stereo image does not widen with frequency: keep the bass narrow and push width into the highs.');
+  }
   const pump = report.pump;
   if (pump && pump.beats >= 8 && pump.pumping && ![0, 1, pump.profileDb.length - 1].includes(pump.dipSlice)) {
     notes.push("The sidechain dip lands mid-beat: check the sidechain trigger is on the kick.");
@@ -1495,4 +1501,90 @@ export function lowEndMono({ sampleRate, channels }, { cutoff = 120, window = 0.
   const monoLowEnd = correlation >= 0.9 && sideToMidDb <= -15;
 
   return { stereo: true, correlation, sideToMidDb, minWindowCorrelation, monoLowEnd };
+}
+
+const bandWidthHighCut = 4000;
+
+function emptyBandWidth(stereo) {
+  return { stereo, low: null, mid: null, high: null, lowMono: true, widthRising: null };
+}
+
+function cascadedLowPass(cutoff, sampleRate) {
+  const decay = Math.exp(-2 * Math.PI * cutoff / sampleRate);
+  const input = 1 - decay;
+  let first = 0;
+  let second = 0;
+  return sample => {
+    first = input * sample + decay * first;
+    second = input * first + decay * second;
+    return second;
+  };
+}
+
+function bandWidthMeter() {
+  let leftPower = 0;
+  let rightPower = 0;
+  let crossPower = 0;
+  let midPower = 0;
+  let sidePower = 0;
+  return {
+    add(left, right) {
+      leftPower += left * left;
+      rightPower += right * right;
+      crossPower += left * right;
+      const mid = (left + right) / 2;
+      const side = (left - right) / 2;
+      midPower += mid * mid;
+      sidePower += side * side;
+    },
+    measure() {
+      const correlation = leftPower > 0 && rightPower > 0
+        ? roundN(crossPower / Math.sqrt(leftPower * rightPower), 2)
+        : null;
+      let sideToMidDb;
+      if (midPower === 0 && sidePower === 0) sideToMidDb = null;
+      else if (midPower === 0) sideToMidDb = 90;
+      else sideToMidDb = roundN(Math.min(90, Math.max(-90, 10 * Math.log10(sidePower / midPower))), 1);
+      return { correlation, sideToMidDb };
+    },
+  };
+}
+
+// Stereo-width maths ported from lingxi-gbv-20261130-01. Stream each band to avoid full-track scratch buffers.
+export function bandWidth({ sampleRate, channels }, { lowCut = 120, highCut = bandWidthHighCut } = {}) {
+  if (!Number.isFinite(lowCut) || !Number.isFinite(highCut) ||
+      !(lowCut > 0 && highCut > lowCut && highCut < sampleRate / 2)) {
+    throw new RangeError('invalid crossovers');
+  }
+  if (!Array.isArray(channels) || channels.length !== 2) {
+    return emptyBandWidth(false);
+  }
+
+  const [left, right] = channels;
+  const frames = Math.min(left.length, right.length);
+  const lowLeft = cascadedLowPass(lowCut, sampleRate);
+  const lowRight = cascadedLowPass(lowCut, sampleRate);
+  const topLeft = cascadedLowPass(highCut, sampleRate);
+  const topRight = cascadedLowPass(highCut, sampleRate);
+  const lowMeter = bandWidthMeter();
+  const midMeter = bandWidthMeter();
+  const highMeter = bandWidthMeter();
+  for (let i = 0; i < frames; i++) {
+    const leftLow = lowLeft(left[i]);
+    const rightLow = lowRight(right[i]);
+    const leftTop = topLeft(left[i]);
+    const rightTop = topRight(right[i]);
+    lowMeter.add(leftLow, rightLow);
+    midMeter.add(leftTop - leftLow, rightTop - rightLow);
+    highMeter.add(left[i] - leftTop, right[i] - rightTop);
+  }
+
+  const low = lowMeter.measure();
+  const mid = midMeter.measure();
+  const high = highMeter.measure();
+  const lowMono = low.correlation === null || (low.correlation >= 0.9 && low.sideToMidDb <= -15);
+  const widthRising = [low, mid, high].some(band => band.sideToMidDb === null)
+    ? null
+    : high.sideToMidDb >= mid.sideToMidDb && mid.sideToMidDb >= low.sideToMidDb;
+  return { stereo: true, low, mid, high, lowMono, widthRising };
 }

@@ -179,6 +179,12 @@ Two tools work on the notes themselves, before any mixing.
 | density | Bars with too much or nothing going on |
 | motif | A lead with no idea that comes back |
 | `role.missing` | A track whose role had to be guessed from its notes |
+| `bass.above-harmony`, `bass.leap` | A bass above the chords, or leaping more than an octave |
+| `section.copied`, `rhythm.unvaried` | A section copied almost note for note, or one rhythm for a whole part |
+| `dynamics.flat-velocity`, `timing.fixed-offset` | No section played harder or softer, or a part late by the same amount on every beat |
+| `loop.gap` | Dead air before the loop point (pass `loopEndBeat`) |
+
+After rendering, run `check_finished_piece` on the saved project and its WAV. It adds the audio checks: silence at the loop seam, a melody buried under the bass, and sections that are all equally loud. See [finish checks](finish-checks.md).
 
 - Each finding names its tracks by index, lists the bars and gives a fix.
 - `error` findings make `pass` false. With `strict`, warnings do too. `score` is 0 to 100.

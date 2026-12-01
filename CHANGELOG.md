@@ -4,6 +4,11 @@
 
 See the [support contract](docs/v1-contract.md) for stable and experimental capabilities.
 
+Finish checks, after reviewing an agent-made jazz loop on 1 December 2026 (see [finish checks](docs/finish-checks.md)):
+
+- New `check_finished_piece` reads a saved project and its rendered WAV from the workspace, with no REAPER session. It reports silence at the loop seam, a melody buried under the bass band, a dull top end, sections that are all equally loud, and projects with no effects. It also runs the arrangement lint on the saved notes, including projects with third-party plugins.
+- `live_lint_arrangement` adds finish rules: a bass above the chords, bass leaps over an octave, sections copied almost note for note, one rhythm for a whole part, flat velocities between sections, a fixed late timing offset, and (with the new `loopEndBeat`) dead air before the loop point. `sectionBars` sets the section length.
+
 Fixes found while building two orchestral pieces through the server on 30 November 2026:
 
 - New and open no longer leave every earlier project loaded. Each opened a new tab and kept the previous project and its plugins in memory; a long session reached 47 tabs and sample players ran out of memory. The tab that was left is now closed when REAPER reports it unmodified. A tab with unsaved changes is kept, and the result says so (`previousProject`, `previousProjectReason`). `/project` and both results report `openProjects`. The starting tempo of a new project no longer creates an undo point, so an untouched new project counts as unmodified.

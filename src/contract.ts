@@ -18,6 +18,7 @@ import { autoMixCapability } from "./automix.js";
 import { djAnalyzeCapability, djBuildCapability } from "./dj.js";
 import { lintCapability } from "./lint.js";
 import { grooveCapability } from "./groove.js";
+import { finishCheckCapability } from "./finish-check.js";
 
 const groups: [string, "stable" | "experimental", string[]][] = [
   ["test/arrangement.test.ts","experimental",["arrange_sections","mix_lab"]],
@@ -43,6 +44,7 @@ const groups: [string, "stable" | "experimental", string[]][] = [
   ["scripts/dj-check.mjs", "experimental", ["dj_analyze_tracks", "live_build_dj_set", "live_add_fx", "live_remove_fx", "live_write_fx_automation"]],
   ["scripts/passage-check.mjs", "experimental", ["inspect_audition_passage"]],
   ["scripts/feel-check.mjs", "experimental", ["live_lint_arrangement", "live_apply_groove"]],
+  ["test/finish-check.test.ts", "experimental", ["check_finished_piece"]],
 ];
 const status = new Map(groups.flatMap(([acceptance, maturity, names]) =>
   names.map(name => [name, { acceptance, maturity }] as const)));
@@ -51,7 +53,7 @@ export const capabilityCatalogue = [
   lab, arrangement, studio, stemMixCapability, melodicEdit, fathomCapability, phraseCapability, variations, startJobCapability, controlJobCapability, probeCapability, revisionCapability, fxAuditionCapability,
   ...capabilities.map(c => ({ ...c, modes: ["offline"] })),
   ...musicCapabilities, candidateCapability, auditionCapability, verifyAuditionCapability, selectAuditionCapability, autoMixCapability,
-  djAnalyzeCapability, djBuildCapability, lintCapability, grooveCapability, passageCapability,
+  djAnalyzeCapability, djBuildCapability, lintCapability, grooveCapability, passageCapability, finishCheckCapability,
 ].map(capability => {
   const contract = status.get(capability.name);
   if (!contract) throw new Error("Missing release classification for " + capability.name);

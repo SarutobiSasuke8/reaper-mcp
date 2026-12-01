@@ -43,6 +43,12 @@ For another stdio client, use `npx` with arguments `-y @sarutobi-sasuke/reaper-m
 
 Arrange two forms from a named passage, audition targeted mix fixes, measure synth previews, and keep an exact print beside a live instrument. [Arrangement and finishing guide](docs/arrangement-finishing.md)
 
+## Lead performance pass
+
+Enable editing and call `perform_lead_pass` through `reaper_run` in offline mode. Select a named region and a lead track containing one matching unlooped, note-only MIDI item. Supply the scale pitch classes (C = 0), and ordered harmony spans with duration in quarter-note beats, root and allowed chord tones. Harmony must cover the passage. Set `preserveNotes` for the opening motif. Optionally provide aligned kick/bass WAVs and the start time on their **source** timeline.
+
+Dry run previews the parts without opening REAPER. A full run measures a half-second note through the saved instrument chain, estimates its attack and release, preserves the protected notes, and renders connected and rhythmic alternatives in private REAPER sessions. Full editable projects keep the original backing. Compare.rpp switches between matched drop excerpts. The performance report includes exact MIDI notes and timings, measured levels, and motif, scale, overlap and articulation checks. A probe measures one pitch and velocity. The supplied chord map and listening decision remain musical inputs.
+
 ## Production Studio
 
 Search installed synth textures, audition editable alternatives over a named region, shape timing against the drums, compare bus processing, and recall the chosen sound. [Production Studio walkthrough](docs/production-studio.md)

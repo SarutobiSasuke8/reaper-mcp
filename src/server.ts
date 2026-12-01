@@ -1,3 +1,4 @@
+import { performancePass, runPerformance } from "./performance-pass.js";
 import { lab, runLab } from "./mix-lab.js";
 import { arrangement, runArrangement } from "./arrangement.js";
 import { studio, runStudio } from "./production-studio.js";
@@ -261,6 +262,9 @@ export async function call(
         const offset=Number(args.offset??0);
         value=name==="reaper_get"?jobs:{total:jobs.length,offset,items:jobs.slice(offset,offset+Number(args.limit))};
       }
+    } else if(name==="reaper_run" && args.capability===performancePass.name){
+      if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
+      value=await runPerformance(service.workspace,performancePass.schema.parse(args.args),Boolean(args.dryRun));
     } else if(name==="reaper_run" && args.capability===lab.name){
       if(!service.enabled.has("editing"))throw new ToolError("toolset_disabled","Enable the editing toolset first");
       value=await runLab(service.workspace,lab.schema.parse(args.args),Boolean(args.dryRun));

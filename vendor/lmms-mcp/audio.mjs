@@ -447,6 +447,7 @@ export function analyze(audio, { sections = [], pitch = false, expectedBpm, expe
     ? pumpDepth(audio, { bpm: arrangementBpm }) : null;
   const report = {
     pump,
+    lowEnd: lowEndMono(audio),
     arrangement,
     rhythm,
     key,
@@ -487,6 +488,8 @@ export function loopJoinClicks(loop) {
 // Plain-language warnings an agent can act on without listening.
 export function advise(report, { loop = false, targetLufs } = {}) {
   const notes = [];
+  const lowEnd = report.lowEnd;
+  if (lowEnd && lowEnd.stereo && !lowEnd.monoLowEnd) notes.push('The low end below 120 Hz is not mono-safe: centre the bass and kick or narrow the low band.');
   const pump = report.pump;
   if (pump && pump.beats >= 8 && pump.pumping && ![0, 1, pump.profileDb.length - 1].includes(pump.dipSlice)) {
     notes.push("The sidechain dip lands mid-beat: check the sidechain trigger is on the kick.");
@@ -1384,4 +1387,112 @@ export function findDrops(bars, { rise = 6, window = 4, minGap = 8 } = {}) {
     }
   }
   return drops;
+}
+
+// Low-end mono maths ported from lingxi-gbv-20261127-01.
+export function lowEndMono({ sampleRate, channels }, { cutoff = 120, window = 0.5 } = {}) {
+  if (!Number.isFinite(cutoff) || cutoff <= 0 || cutoff >= sampleRate / 2) {
+    throw new RangeError('cutoff must be finite, > 0 and < sampleRate/2');
+  }
+  if (!Number.isFinite(window) || window <= 0) {
+    throw new RangeError('window must be finite and > 0');
+  }
+
+  const empty = {
+    stereo: false,
+    correlation: null,
+    sideToMidDb: null,
+    minWindowCorrelation: null,
+    monoLowEnd: true,
+  };
+
+  if (!Array.isArray(channels) || channels.length !== 2) {
+    return empty;
+  }
+
+  const n = Math.min(channels[0].length, channels[1].length);
+  const a = Math.exp(-2 * Math.PI * cutoff / sampleRate);
+  const b = 1 - a;
+
+  function lowpass(ch) {
+    const out = new Float64Array(n);
+    let p1 = 0;
+    let p2 = 0;
+    for (let i = 0; i < n; i++) {
+      p1 = b * ch[i] + a * p1;
+      p2 = b * p1 + a * p2;
+      out[i] = p2;
+    }
+    return out;
+  }
+
+  const l = lowpass(channels[0]);
+  const r = lowpass(channels[1]);
+
+  let ll = 0;
+  let rr = 0;
+  let lr = 0;
+  let mm = 0;
+  let ss = 0;
+  for (let i = 0; i < n; i++) {
+    const lv = l[i];
+    const rv = r[i];
+    ll += lv * lv;
+    rr += rv * rv;
+    lr += lv * rv;
+    const mid = (lv + rv) / 2;
+    const side = (lv - rv) / 2;
+    mm += mid * mid;
+    ss += side * side;
+  }
+
+  const emptyStereo = {
+    stereo: true,
+    correlation: null,
+    sideToMidDb: null,
+    minWindowCorrelation: null,
+    monoLowEnd: true,
+  };
+
+  if (!(ll > 0 && rr > 0)) {
+    return emptyStereo;
+  }
+
+  const round1 = (x) => Number(x.toFixed(1));
+  const round2 = (x) => Number(x.toFixed(2));
+
+  const correlation = round2(lr / Math.sqrt(ll * rr));
+
+  let sideToMidDb;
+  if (mm === 0) {
+    sideToMidDb = 90;
+  } else {
+    const db = 10 * Math.log10(ss / mm);
+    sideToMidDb = round1(Math.max(-90, Math.min(90, db)));
+  }
+
+  const w = Math.round(window * sampleRate);
+  if (w < 1 || !Number.isFinite(w)) throw new RangeError('window must span at least one sample');
+  let minCorr = null;
+  for (let s = 0; s + w <= n; s += w) {
+    let wll = 0;
+    let wrr = 0;
+    let wlr = 0;
+    for (let i = s; i < s + w; i++) {
+      const lv = l[i];
+      const rv = r[i];
+      wll += lv * lv;
+      wrr += rv * rv;
+      wlr += lv * rv;
+    }
+    if (wll > 0 && wrr > 0) {
+      const wc = wlr / Math.sqrt(wll * wrr);
+      if (minCorr === null || wc < minCorr) minCorr = wc;
+    }
+  }
+  const minWindowCorrelation = minCorr === null ? null : round2(minCorr);
+
+  const monoLowEnd = correlation >= 0.9 && sideToMidDb <= -15;
+
+  return { stereo: true, correlation, sideToMidDb, minWindowCorrelation, monoLowEnd };
 }

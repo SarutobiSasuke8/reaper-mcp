@@ -397,6 +397,71 @@ function pumpRound1(x) {
   return Number(x.toFixed(1));
 }
 
+function emptyDynamics() {
+  return { peakDb: null, rmsDb: null, crestDb: null, rangeDb: null, windows: 0, squashed: false };
+}
+
+function dynamicsRound1(value) {
+  return Number(value.toFixed(1)) + 0;
+}
+
+// Measure whole-track levels and the gated loudness range of complete mono-folded windows.
+export function dynamics({ sampleRate, channels }, { windowSec = 0.4, gateDb = -70 } = {}) {
+  const windowFrames = Math.floor(windowSec * sampleRate);
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0 ||
+      !Number.isFinite(windowSec) || windowSec <= 0 ||
+      !Number.isFinite(gateDb) || !Number.isFinite(windowFrames) || windowFrames < 1) {
+    throw new RangeError('invalid dynamics options');
+  }
+
+  if (!Array.isArray(channels) || channels.length === 0) return emptyDynamics();
+  const frames = channels.reduce((shortest, channel) => Math.min(shortest, channel.length), Infinity);
+  if (!Number.isFinite(frames) || frames === 0) return emptyDynamics();
+
+  let peak = 0;
+  let power = 0;
+  let windowPower = 0;
+  let windowSamples = 0;
+  const levelsDb = [];
+  for (let i = 0; i < frames; i++) {
+    let sum = 0;
+    for (const channel of channels) sum += channel[i];
+    const sample = sum / channels.length;
+    const squared = sample * sample;
+    peak = Math.max(peak, Math.abs(sample));
+    power += squared;
+    windowPower += squared;
+    windowSamples++;
+    if (windowSamples === windowFrames) {
+      const levelDb = 10 * Math.log10(windowPower / windowFrames);
+      if (levelDb > gateDb) levelsDb.push(levelDb);
+      windowPower = 0;
+      windowSamples = 0;
+    }
+  }
+  if (peak === 0 || power === 0) return emptyDynamics();
+
+  const peakDb = 20 * Math.log10(peak);
+  const rmsDb = 10 * Math.log10(power / frames);
+  const crestDb = dynamicsRound1(peakDb - rmsDb);
+  const windows = levelsDb.length;
+  let rangeDb = null;
+  if (windows >= 2) {
+    levelsDb.sort((a, b) => a - b);
+    const low = levelsDb[Math.round(0.10 * (windows - 1))];
+    const high = levelsDb[Math.round(0.95 * (windows - 1))];
+    rangeDb = dynamicsRound1(high - low);
+  }
+  return {
+    peakDb: dynamicsRound1(peakDb),
+    rmsDb: dynamicsRound1(rmsDb),
+    crestDb,
+    rangeDb,
+    windows,
+    squashed: crestDb < 6 && rangeDb !== null && rangeDb < 3,
+  };
+}
+
 export function analyze(audio, { sections = [], pitch = false, expectedBpm, expectedKey, expectedSwing, reference } = {}) {
   const requestedSwing = expectedSwing === undefined ? undefined : parseExpectedSwing(expectedSwing);
   const expectedCamelot = expectedKey === undefined ? undefined : parseExpectedKey(expectedKey);
@@ -451,6 +516,7 @@ export function analyze(audio, { sections = [], pitch = false, expectedBpm, expe
     bandWidth: sampleRate > 2 * bandWidthHighCut
       ? bandWidth(audio)
       : emptyBandWidth(audio.channels.length === 2),
+    dynamics: dynamics(audio),
     arrangement,
     rhythm,
     key,
@@ -495,6 +561,9 @@ export function advise(report, { loop = false, targetLufs } = {}) {
   if (lowEnd && lowEnd.stereo && !lowEnd.monoLowEnd) notes.push('The low end below 120 Hz is not mono-safe: centre the bass and kick or narrow the low band.');
   if (report.bandWidth?.stereo && report.bandWidth.widthRising === false) {
     notes.push('The stereo image does not widen with frequency: keep the bass narrow and push width into the highs.');
+  }
+  if (report.dynamics?.squashed === true) {
+    notes.push('The mix is heavily compressed (low crest factor and little loudness movement): ease the bus limiter or let sections breathe.');
   }
   const pump = report.pump;
   if (pump && pump.beats >= 8 && pump.pumping && ![0, 1, pump.profileDb.length - 1].includes(pump.dipSlice)) {

@@ -462,6 +462,120 @@ export function dynamics({ sampleRate, channels }, { windowSec = 0.4, gateDb = -
   };
 }
 
+const clipHalfWidth = 8;
+const clipTapCount = 16;
+const emptyClip = Object.freeze({
+  samplePeakDb: null,
+  truePeakDb: null,
+  clippedSamples: 0,
+  clipRuns: 0,
+  dcOffset: null,
+  overs: false,
+  clipped: false,
+  dcWarning: false,
+});
+
+function clipSinc(d) {
+  if (Math.abs(d) >= clipHalfWidth) return 0;
+  if (d === 0) return 1;
+  return Math.sin(Math.PI * d) / (Math.PI * d);
+}
+
+function clipInterpolationTaps(oversample) {
+  const filters = [];
+  for (let k = 1; k < oversample; k++) {
+    const f = k / oversample;
+    const taps = new Float64Array(clipTapCount);
+    let t = 0;
+    for (let j = -clipHalfWidth + 1; j <= clipHalfWidth; j++, t++) {
+      const d = f - j;
+      taps[t] = clipSinc(d) * 0.5 * (1 + Math.cos((Math.PI * d) / clipHalfWidth));
+    }
+    filters.push(taps);
+  }
+  return filters;
+}
+
+export function clipCheck(
+  { sampleRate, channels } = {},
+  { clipThreshold = 0.999, oversample = 4 } = {},
+) {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+    throw new RangeError('sampleRate must be finite and greater than 0');
+  }
+  if (!Number.isFinite(clipThreshold) || clipThreshold <= 0) {
+    throw new RangeError('clipThreshold must be finite and greater than 0');
+  }
+  if (!Number.isInteger(oversample) || oversample < 1 || oversample > 16) {
+    throw new RangeError('oversample must be an integer from 1 to 16');
+  }
+
+  if (!Array.isArray(channels) || channels.length === 0) return emptyClip;
+
+  let n = Infinity;
+  for (const ch of channels) {
+    const len = ch == null ? 0 : ch.length;
+    if (len < n) n = len;
+  }
+  if (!Number.isFinite(n) || n <= 0) return emptyClip;
+
+  const taps = clipInterpolationTaps(oversample);
+  let sp = 0;
+  let tp = 0;
+  let clippedSamples = 0;
+  let clipRuns = 0;
+  let dc = 0;
+
+  for (const ch of channels) {
+    let run = 0;
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const v = ch[i];
+      const a = Math.abs(v);
+      if (a > sp) sp = a;
+      if (a >= clipThreshold) {
+        clippedSamples++;
+        run++;
+        if (run === 3) clipRuns++;
+      } else {
+        run = 0;
+      }
+      sum += v;
+
+      for (let k = 0; k < taps.length; k++) {
+        const tap = taps[k];
+        let y = 0;
+        for (let t = 0; t < clipTapCount; t++) {
+          const idx = i - clipHalfWidth + 1 + t;
+          if (idx >= 0 && idx < n) y += ch[idx] * tap[t];
+        }
+        const ay = Math.abs(y);
+        if (ay > tp) tp = ay;
+      }
+    }
+    const channelDc = Math.abs(sum / n);
+    if (channelDc > dc) dc = channelDc;
+  }
+
+  if (sp === 0) return emptyClip;
+  if (tp < sp) tp = sp;
+
+  const samplePeakDb = dynamicsRound1(20 * Math.log10(sp));
+  const truePeakDb = dynamicsRound1(20 * Math.log10(tp));
+  const dcOffset = Number(dc.toFixed(4)) + 0;
+
+  return {
+    samplePeakDb,
+    truePeakDb,
+    clippedSamples,
+    clipRuns,
+    dcOffset,
+    overs: truePeakDb > -1,
+    clipped: clipRuns > 0,
+    dcWarning: dcOffset > 0.01,
+  };
+}
+
 export function analyze(audio, { sections = [], pitch = false, expectedBpm, expectedKey, expectedSwing, reference } = {}) {
   const requestedSwing = expectedSwing === undefined ? undefined : parseExpectedSwing(expectedSwing);
   const expectedCamelot = expectedKey === undefined ? undefined : parseExpectedKey(expectedKey);
@@ -517,6 +631,7 @@ export function analyze(audio, { sections = [], pitch = false, expectedBpm, expe
       ? bandWidth(audio)
       : emptyBandWidth(audio.channels.length === 2),
     dynamics: dynamics(audio),
+    clip: clipCheck(audio),
     arrangement,
     rhythm,
     key,
@@ -564,6 +679,14 @@ export function advise(report, { loop = false, targetLufs } = {}) {
   }
   if (report.dynamics?.squashed === true) {
     notes.push('The mix is heavily compressed (low crest factor and little loudness movement): ease the bus limiter or let sections breathe.');
+  }
+  if (report.clip?.clipped) {
+    notes.push('The render hard-clips: lower the master or the limiter ceiling until no runs of clipped samples remain.');
+  } else if (report.clip?.overs) {
+    notes.push("True peak is above -1 dBTP: set the limiter ceiling to -1 dBTP so streaming encoders don't distort it.");
+  }
+  if (report.clip?.dcWarning) {
+    notes.push('The render carries DC offset: add a high-pass or DC filter on the master.');
   }
   const pump = report.pump;
   if (pump && pump.beats >= 8 && pump.pumping && ![0, 1, pump.profileDb.length - 1].includes(pump.dipSlice)) {

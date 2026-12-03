@@ -5,7 +5,7 @@ This project is MIT-licensed. REAPER is separately installed and is not distribu
 | Source | Revision | Used here | Licence |
 |---|---|---|---|
 | House MCP server template | `6e6ba1ce9e2d42fb2f3ce95f80a9964b78938fb4` | Adapted tool contracts, error boundary, stdio tests and TypeScript configuration | MIT, copyright 2026 Alexei Udall |
-| lmms-mcp audio measurements | `be4f1443d5f017783dcb3b2077a5e06d42a9650f` ([source PR](https://github.com/SarutobiSasuke8/lmms-mcp/pull/91)) | Byte-preserved audio.mjs, k-weight.mjs, lra.mjs and stereo.mjs under vendor/lmms-mcp/ | MIT; complete notice in vendor/lmms-mcp/LICENSE |
+| lmms-mcp audio measurements | `f9cd3301ab72b6efa6dce88ed1fcbca1723867d6` ([source PR](https://github.com/SarutobiSasuke8/lmms-mcp/pull/93)) | Byte-preserved audio.mjs, k-weight.mjs, lra.mjs and stereo.mjs under vendor/lmms-mcp/ | MIT; complete notice in vendor/lmms-mcp/LICENSE |
 | lmms-mcp composition | `d6d2c2e4a0b2bfd230f10caae257807b033ff8c1` | Byte-preserved music.mjs, composers.mjs, tools/compose.mjs, melody.mjs, motif.mjs, solo.mjs, blueprints.mjs, arranger-lint.mjs, personas.mjs, tools/balance.mjs, tools/styles.json, tools/blueprints.json and personas/*.json under vendor/lmms-mcp/ | MIT; complete notice in vendor/lmms-mcp/LICENSE |
 
 Package dependency licences are retained by npm. No REAPER binary, paid plugin, stock sample library or community REAPER MCP code is included. Later music ports require a source path, commit and licence entry before inclusion.

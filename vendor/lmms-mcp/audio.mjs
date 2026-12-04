@@ -576,6 +576,75 @@ export function clipCheck(
   };
 }
 
+// Measure silence and peaks at the render boundaries across all channels.
+export function edgeCheck({ sampleRate, channels } = {}, { gateDb = -60, edgeMs = 5 } = {}) {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+    throw new RangeError('sampleRate must be finite and greater than 0');
+  }
+  if (!Number.isFinite(gateDb) || gateDb >= 0) {
+    throw new RangeError('gateDb must be finite and less than 0');
+  }
+  if (!Number.isFinite(edgeMs) || edgeMs <= 0) {
+    throw new RangeError('edgeMs must be finite and greater than 0');
+  }
+
+  const emptyEdges = {
+    leadSilenceSec: null,
+    tailSilenceSec: null,
+    startLevelDb: null,
+    endLevelDb: null,
+    abruptStart: false,
+    abruptEnd: false,
+    padded: false,
+  };
+
+  if (!Array.isArray(channels) || channels.length === 0) return emptyEdges;
+
+  let n = Infinity;
+  for (const ch of channels) {
+    const len = ch == null ? 0 : ch.length;
+    if (len < n) n = len;
+  }
+  if (!Number.isFinite(n) || n === 0) return emptyEdges;
+
+  const gate = 10 ** (gateDb / 20);
+  const windowFrames = Math.max(1, Math.round((edgeMs * sampleRate) / 1000));
+  const tailStart = Math.max(0, n - windowFrames);
+  let first = -1;
+  let last = -1;
+  let startPeak = 0;
+  let endPeak = 0;
+  for (let frame = 0; frame < n; frame++) {
+    let peak = 0;
+    for (const channel of channels) {
+      const magnitude = Math.abs(channel[frame]);
+      if (magnitude > peak) peak = magnitude;
+    }
+    if (peak >= gate) {
+      if (first < 0) first = frame;
+      last = frame;
+    }
+    if (frame < windowFrames && peak > startPeak) startPeak = peak;
+    if (frame >= tailStart && peak > endPeak) endPeak = peak;
+  }
+  if (first < 0) return emptyEdges;
+
+  const leadSilenceSec = Number((first / sampleRate).toFixed(3)) + 0;
+  const tailSilenceSec = Number(((n - 1 - last) / sampleRate).toFixed(3)) + 0;
+  const startLevelDb = startPeak > 0 ? dynamicsRound1(20 * Math.log10(startPeak)) : null;
+  const endLevelDb = endPeak > 0 ? dynamicsRound1(20 * Math.log10(endPeak)) : null;
+
+  return {
+    leadSilenceSec,
+    tailSilenceSec,
+    startLevelDb,
+    endLevelDb,
+    abruptStart: startLevelDb !== null && startLevelDb > -20,
+    abruptEnd: endLevelDb !== null && endLevelDb > -20,
+    padded: leadSilenceSec > 0.5 || tailSilenceSec > 3,
+  };
+}
+
 export function analyze(audio, { sections = [], pitch = false, expectedBpm, expectedKey, expectedSwing, reference } = {}) {
   const requestedSwing = expectedSwing === undefined ? undefined : parseExpectedSwing(expectedSwing);
   const expectedCamelot = expectedKey === undefined ? undefined : parseExpectedKey(expectedKey);
@@ -632,6 +701,7 @@ export function analyze(audio, { sections = [], pitch = false, expectedBpm, expe
       : emptyBandWidth(audio.channels.length === 2),
     dynamics: dynamics(audio),
     clip: clipCheck(audio),
+    edges: edgeCheck(audio),
     arrangement,
     rhythm,
     key,
@@ -687,6 +757,15 @@ export function advise(report, { loop = false, targetLufs } = {}) {
   }
   if (report.clip?.dcWarning) {
     notes.push('The render carries DC offset: add a high-pass or DC filter on the master.');
+  }
+  if (report.edges?.abruptStart) {
+    notes.push("The render starts abruptly: add a short fade-in or trim to a zero crossing so it doesn't click.");
+  }
+  if (report.edges?.abruptEnd) {
+    notes.push('The render ends abruptly: add a fade-out or let the tail ring out instead of cutting it off.');
+  }
+  if (report.edges?.padded) {
+    notes.push('The render carries long dead air at the start or end: trim the silence before export.');
   }
   const pump = report.pump;
   if (pump && pump.beats >= 8 && pump.pumping && ![0, 1, pump.profileDb.length - 1].includes(pump.dipSlice)) {

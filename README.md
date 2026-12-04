@@ -49,6 +49,12 @@ Enable editing and call `perform_lead_pass` through `reaper_run` in offline mode
 
 Dry run previews the parts without opening REAPER. A full run measures a half-second note through the saved instrument chain, estimates its attack and release, preserves the protected notes, and renders connected and rhythmic alternatives in private REAPER sessions. Full editable projects keep the original backing. Compare.rpp switches between matched drop excerpts. The performance report includes exact MIDI notes and timings, measured levels, and motif, scale, overlap and articulation checks. A probe measures one pitch and velocity. The supplied chord map and listening decision remain musical inputs.
 
+## Refine one melody bar
+
+Enable editing and call `refine_melody_bar` through `reaper_run` in offline mode. Provide the saved project, lead track, named region, scale pitch classes, and three distinct in-scale landing pitches per bar in `targets`. The region must match one unlooped monophonic MIDI item in a constant-tempo project. Set `preserveNotes` to protect the opening.
+
+Use `map` to see the original and proposed pitches by bar. Use `workbench` to create an editable project with the original active on every bar. Select a lead item and press T to cycle takes, then save your choices in REAPER. Use `audition` with a one-based `bar` for matched full-mix excerpts with neighbouring bars. To export one choice programmatically, use `keep` with the same musical inputs, a choice of A, B or C, the returned hash as `sourceHash`, and a new sibling project filename as `output`.
+
 ## Production Studio
 
 Search installed synth textures, audition editable alternatives over a named region, shape timing against the drums, compare bus processing, and recall the chosen sound. [Production Studio walkthrough](docs/production-studio.md)

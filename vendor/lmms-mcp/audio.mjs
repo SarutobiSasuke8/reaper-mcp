@@ -645,6 +645,89 @@ export function edgeCheck({ sampleRate, channels } = {}, { gateDb = -60, edgeMs 
   };
 }
 
+function emptyDropouts() {
+  return { gapCount: 0, longestGapSec: null, totalGapSec: 0, gaps: [], dropouts: false };
+}
+
+function dropoutSeconds(frames, sampleRate) {
+  return Number((frames / sampleRate).toFixed(3)) + 0;
+}
+
+// A gap starts after audible content and only counts once audio resumes.
+export function dropoutCheck(
+  { sampleRate, channels } = {},
+  { gateDb = -60, minGapMs = 100, maxGaps = 8 } = {},
+) {
+  if (!(Number.isFinite(sampleRate) && sampleRate > 0)) {
+    throw new RangeError('sampleRate must be finite and > 0');
+  }
+  if (!(Number.isFinite(gateDb) && gateDb < 0)) {
+    throw new RangeError('gateDb must be finite and < 0');
+  }
+  if (!(Number.isFinite(minGapMs) && minGapMs > 0)) {
+    throw new RangeError('minGapMs must be finite and > 0');
+  }
+  if (!(Number.isInteger(maxGaps) && maxGaps >= 1)) {
+    throw new RangeError('maxGaps must be an integer >= 1');
+  }
+
+  if (!Array.isArray(channels) || channels.length === 0) {
+    return emptyDropouts();
+  }
+
+  const frames = channels.reduce((shortest, channel) => Math.min(shortest, channel.length), channels[0].length);
+  if (frames === 0) {
+    return emptyDropouts();
+  }
+
+  const gate = 10 ** (gateDb / 20);
+  const minFrames = Math.max(1, Math.round((minGapMs * sampleRate) / 1000));
+  const gaps = [];
+  let heardAudio = false;
+  let gapStart = -1;
+  let gapCount = 0;
+  let longestGap = 0;
+  let totalGap = 0;
+
+  for (let frame = 0; frame < frames; frame++) {
+    let peak = 0;
+    for (const channel of channels) {
+      const magnitude = Math.abs(channel[frame]);
+      if (magnitude > peak) peak = magnitude;
+    }
+
+    if (peak < gate) {
+      if (heardAudio && gapStart < 0) gapStart = frame;
+      continue;
+    }
+
+    heardAudio = true;
+    if (gapStart < 0) continue;
+    const duration = frame - gapStart;
+    if (duration >= minFrames) {
+      gapCount++;
+      longestGap = Math.max(longestGap, duration);
+      totalGap += duration;
+      if (gaps.length < maxGaps) {
+        gaps.push({
+          startSec: dropoutSeconds(gapStart, sampleRate),
+          durSec: dropoutSeconds(duration, sampleRate),
+        });
+      }
+    }
+    gapStart = -1;
+  }
+
+  if (gapCount === 0) return emptyDropouts();
+  return {
+    gapCount,
+    longestGapSec: dropoutSeconds(longestGap, sampleRate),
+    totalGapSec: dropoutSeconds(totalGap, sampleRate),
+    gaps,
+    dropouts: true,
+  };
+}
+
 export function analyze(audio, { sections = [], pitch = false, expectedBpm, expectedKey, expectedSwing, reference } = {}) {
   const requestedSwing = expectedSwing === undefined ? undefined : parseExpectedSwing(expectedSwing);
   const expectedCamelot = expectedKey === undefined ? undefined : parseExpectedKey(expectedKey);
@@ -702,6 +785,7 @@ export function analyze(audio, { sections = [], pitch = false, expectedBpm, expe
     dynamics: dynamics(audio),
     clip: clipCheck(audio),
     edges: edgeCheck(audio),
+    dropouts: dropoutCheck(audio),
     arrangement,
     rhythm,
     key,
@@ -766,6 +850,10 @@ export function advise(report, { loop = false, targetLufs } = {}) {
   }
   if (report.edges?.padded) {
     notes.push('The render carries long dead air at the start or end: trim the silence before export.');
+  }
+  if (report.dropouts?.dropouts) {
+    const { gapCount, longestGapSec } = report.dropouts;
+    notes.push(`The render drops out mid-track (${gapCount} gap(s), longest ${longestGapSec} s): check for muted buses, samples that stop early or render glitches.`);
   }
   const pump = report.pump;
   if (pump && pump.beats >= 8 && pump.pumping && ![0, 1, pump.profileDb.length - 1].includes(pump.dipSlice)) {

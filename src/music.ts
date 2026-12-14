@@ -304,18 +304,23 @@ const entrySchema = z
     articulations: z.record(text, midiByte).refine(m => Object.keys(m).length <= 64, "Articulation map limit").optional(),
   })
   .strict();
+export const MAX_CATALOGUE_ENTRIES = 512;
 export async function instruments() {
   const file = process.env.REAPER_MCP_INSTRUMENTS;
   if (!file) return [];
-  if (!path.isAbsolute(file) || (await stat(file)).size > 100000)
+  if (!path.isAbsolute(file) || (await stat(file)).size > 1_000_000)
     throw new ToolError(
       "library_config",
-      "Instrument catalogue must be a bounded absolute local JSON file",
+      "Instrument catalogue must be an absolute local JSON file of at most 1 MB",
     );
-  const entries = z
-    .array(entrySchema)
-    .max(128)
-    .parse(JSON.parse(await readFile(file, "utf8")));
+  const parsed: unknown = JSON.parse(await readFile(file, "utf8"));
+  // Say which limit was hit: a catalogue one entry too long used to fail every insert with a bare schema error.
+  if (Array.isArray(parsed) && parsed.length > MAX_CATALOGUE_ENTRIES)
+    throw new ToolError(
+      "library_config",
+      `Instrument catalogue has ${parsed.length} entries; the limit is ${MAX_CATALOGUE_ENTRIES}`,
+    );
+  const entries = z.array(entrySchema).max(MAX_CATALOGUE_ENTRIES).parse(parsed);
   if (new Set(entries.map((e) => e.id)).size !== entries.length)
     throw new ToolError("library_config", "Duplicate instrument IDs");
   return entries;

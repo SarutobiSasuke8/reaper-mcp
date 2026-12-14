@@ -20,6 +20,7 @@ import { verifyAuditionCapability, verifyAuditionRender, verifyReopenedProject, 
 import { autoMixCapability, autoMix } from "./automix.js";
 import { lintCapability, lintArrangement } from "./lint.js";
 import { finishCheckCapability, checkFinishedPiece } from "./finish-check.js";
+import { loopPackCapability, exportLoopPack } from "./loop-pack.js";
 import { grooveCapability, applyGroove } from "./groove.js";
 import { djAnalyzeCapability, djBuildCapability, djAnalyze, djBuild } from "./dj.js";
 import { isLibraryPath, readLibrary, libraryPaths } from "./compose.js";
@@ -331,6 +332,9 @@ export async function call(
     } else if (name === "reaper_run" && args.capability === finishCheckCapability.name) {
       if (!service.enabled.has("editing")) throw new ToolError("toolset_disabled", "Enable the editing toolset first");
       value = await checkFinishedPiece(service.workspace, finishCheckCapability.schema.parse(args.args));
+    } else if (name === "reaper_run" && args.capability === loopPackCapability.name) {
+      if (!service.enabled.has("editing")) throw new ToolError("toolset_disabled", "Enable the editing toolset first");
+      value = await exportLoopPack(service.workspace, loopPackCapability.schema.parse(args.args), Boolean(args.dryRun));
     } else if (name==="reaper_run" && args.capability===passageCapability.name) {
       if(!service.enabled.has("editing")) throw new ToolError("toolset_disabled","Enable editing first");
       value=await inspectPassage(service.workspace,passageCapability.schema.parse(args.args),Boolean(args.dryRun));

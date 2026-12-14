@@ -28,10 +28,11 @@ export class Workspace {
       if (!writing || (error as NodeJS.ErrnoException).code !== "ENOENT")
         throw new ToolError("not_found", "Workspace file not found");
       // Existing parent required: no path creation through unresolved symlinks.
-      resolved = path.join(
-        await realpath(path.dirname(target)),
-        path.basename(target),
-      );
+      // A missing parent is reported without the absolute path that realpath puts in its own error.
+      const parent = await realpath(path.dirname(target)).catch(() => {
+        throw new ToolError("not_found", "Parent folder not found in the workspace");
+      });
+      resolved = path.join(parent, path.basename(target));
     }
     if (!inside(resolved))
       throw new ToolError("invalid_path", "Symlink leaves workspace");

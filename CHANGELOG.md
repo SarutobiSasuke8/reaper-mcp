@@ -6,6 +6,12 @@
 
 See the [support contract](docs/v1-contract.md) for stable and experimental capabilities.
 
+Loop packs, added while building a Latin house sample pack on 7 December 2026 (see [loop packs](docs/loop-packs.md)):
+
+- New `export_loop_pack` cuts one rendered WAV into seamless loops and one-shots with a manifest, with no REAPER session. Each loop is exact to the sample, has the tail after its last bar folded back onto its start, is limited under a ceiling with a gain curve that continues over the loop point, and carries its tempo, beat count, root note and loop points (`acid` and `smpl` chunks). It warns about silent slices, cut tails, audio from an earlier phrase bleeding into a start, a click at the loop point and heavy limiting.
+- The instrument catalogue takes 512 entries and 1 MB (was 128 and 100 KB). A catalogue over the limit now says how many entries it has and what the limit is; every insert used to fail with a bare schema error.
+- Writing a workspace file whose parent folder is missing now reports "Parent folder not found in the workspace". It used to return the operating system error with the absolute path.
+
 Finish checks, after reviewing an agent-made jazz loop on 1 December 2026 (see [finish checks](docs/finish-checks.md)):
 
 - New `check_finished_piece` reads a saved project and its rendered WAV from the workspace, with no REAPER session. It reports silence at the loop seam, a melody buried under the bass band, a dull top end, sections that are all equally loud, and projects with no effects. It also runs the arrangement lint on the saved notes, including projects with third-party plugins.

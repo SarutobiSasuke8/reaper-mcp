@@ -6,6 +6,14 @@
 
 See the [support contract](docs/v1-contract.md) for stable and experimental capabilities.
 
+Composition and analysis work merged for 1.0 on 14 December 2026:
+
+- `perform_lead_pass` adds a harmony-aware performance pass for a lead line, with a native audition.
+- New `refine_melody_bar` renders three endings for one bar of a monophonic, constant-tempo lead with the bars around it in context. Keep one as a native MIDI take or export it beside the source.
+- New `musical_direction` plans musical roles across cues and benchmarks blind listening feedback. Learned preferences are compared against frozen role defaults.
+- `production_studio` maps reference recordings, auditions rebuilds that share the same MIDI, and adds `layer_lead`, which renders one core synth patch with and without named support layers at matched loudness.
+- WAV analysis vendors the LMMS MCP measurement code: low-end mono safety, per-band stereo width, mix dynamics, clipping, true peak and DC offset, render-edge checks and mid-render dropouts. See [THIRD_PARTY.md](THIRD_PARTY.md).
+
 Loop packs, added while building a Latin house sample pack on 7 December 2026 (see [loop packs](docs/loop-packs.md)):
 
 - New `export_loop_pack` cuts one rendered WAV into seamless loops and one-shots with a manifest, with no REAPER session. Each loop is exact to the sample, has the tail after its last bar folded back onto its start, is limited under a ceiling with a gain curve that continues over the loop point, and carries its tempo, beat count, root note and loop points (`acid` and `smpl` chunks). It warns about silent slices, cut tails, audio from an earlier phrase bleeding into a start, a click at the loop point and heavy limiting.

@@ -1,5 +1,19 @@
 # reaper-mcp
 
+## A mix check with a bundled skill
+
+An agent asked to check a rendered mix can load `skill://reaper-mcp/mix-check/SKILL.md`, verify its manifest, then use the existing `reaper_analyze` tool. Run this repeatable example after `npm ci && npm run build`:
+
+```powershell
+node scripts/skills-demo.mjs
+```
+
+The scripted agent loads the mix-check entry with `skills/get`, reads its instructions with `resources/read`, verifies SHA-256 and byte size, and analyses a 4-second synthetic WAV with opposite channel polarity. It reports mono cancellation and follows the guide's advice to inspect widening and polarity before editing. This example exercises real stdio requests and the analyser, without REAPER or a model call. It uses an existing WAV; for a project mix the guide first calls `reaper_render` with `target: mix` and analyses the returned WAV path. Rendering requires installed REAPER and the write gate.
+
+The packaged guides also cover reference matching, safe live FX edits and a dance arrangement pass. Session setup is omitted because there is no session-template/mastering-chain preset. Frequency-specific low-end mono analysis remains pending; broadband stereo checks are not a substitute.
+
+The adapter implements the [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview.md) methods on SDK 1.32.2 without migrating the server or adding tools. `server/discover` declares resources and `io.modelcontextprotocol/skills`; list/get/read include cache metadata and complete byte manifests. The small catalogue fits a single page, with no continuation cursor. Legacy `initialize` advertises resources and an experimental extension hint. Discovery reports only SDK v1's supported protocol revisions, not full support for the newer stateless MCP transport. Clients must support these extension methods on the negotiated legacy connection; automatic loading in Claude has not been verified. Reading a resource alone does not activate a skill or authorise writes.
+
 An agent-first MCP server for [REAPER](https://www.reaper.fm/), built by Alexei Udall.
 
 Find published Windows builds on [npm](https://www.npmjs.com/package/@sarutobi-sasuke/reaper-mcp) and matching archives in [GitHub releases](https://github.com/SarutobiSasuke8/reaper-mcp/releases). For pre-publication acceptance, install the tested archive from the [Windows guide](docs/install-windows.md#candidate-acceptance-from-an-mcp-client).

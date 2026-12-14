@@ -2,6 +2,8 @@
 
 ## Windows 1.0.0 candidate
 
+- Bundle mix-check, reference-match, safe-live-fx and dance-arrangement workflow skills with list/get discovery and SHA-256 resource manifests on SDK v1. The 14 tools and package version are unchanged. Session templates and frequency-specific low-end mono analysis are not provided.
+
 See the [support contract](docs/v1-contract.md) for stable and experimental capabilities.
 
 Finish checks, after reviewing an agent-made jazz loop on 1 December 2026 (see [finish checks](docs/finish-checks.md)):

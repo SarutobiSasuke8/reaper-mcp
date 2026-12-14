@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import { performancePass, runPerformance } from "./performance-pass.js";
-=======
 import { attachSkills } from "./skills.js";
->>>>>>> origin/codex/skills-over-mcp
 import { lab, runLab } from "./mix-lab.js";
 import { arrangement, runArrangement } from "./arrangement.js";
 import { studio, runStudio } from "./production-studio.js";

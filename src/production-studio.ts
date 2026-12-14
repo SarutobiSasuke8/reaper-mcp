@@ -1,3 +1,10 @@
+import {
+  captureMap,
+  rebuild,
+  recordMap,
+  applyMap,
+  markSections,
+} from "./reference-map.js";
 import { surgeRequest, loadSurge, surgeRoots } from "./studio-surge.js";
 import { indexRequest, indexProjects } from "./studio-library.js";
 import path from "node:path";
@@ -28,6 +35,7 @@ import {
   chunks,
   fail,
   label,
+  layer,
   muted,
   namedTrack,
   section,
@@ -48,6 +56,20 @@ const input = z
       .optional(),
     variants: z.array(variant).min(2).max(4),
     targetLeadLufs: z.number().min(-45).max(-12).default(-24),
+  })
+  .strict();
+const layerLead = input
+  .pick({
+    project: true,
+    library: true,
+    source: true,
+    region: true,
+    targetLeadLufs: true,
+  })
+  .extend({
+    operation: z.literal("layer_lead"),
+    core: layer,
+    supports: z.array(layer).min(1).max(3),
   })
   .strict();
 const enrich = z
@@ -87,6 +109,7 @@ const keep = z
   .strict();
 const schema = z.discriminatedUnion("operation", [
   input,
+  layerLead,
   catalogue,
   recall,
   bypass,
@@ -94,6 +117,8 @@ const schema = z.discriminatedUnion("operation", [
   surgeRequest,
   indexRequest,
   enrich,
+  captureMap,
+  rebuild,
 ]);
 export const studio = {
   name: "production_studio",
@@ -101,7 +126,7 @@ export const studio = {
   modes: ["offline"],
   schema,
   description:
-    "Search texture patches, audition matched editable layer and performance alternatives over a named region, inspect stereo and low-end measurements, keep a winner, or verify a reopened render. Choices are one-based.",
+    "Compare a single lead against an expressive layer stack. Map reference passages and rebuild a region with unchanged MIDI across saved instrument patches. Search texture patches, audition matched editable layer and performance alternatives over a named region, inspect stereo and low-end measurements, keep a winner, or verify a reopened render. Choices are one-based.",
 };
 type Audio = { sampleRate: number; frames: number; channels: Float32Array[] };
 const relative = (ws: Workspace, p: string) =>
@@ -335,7 +360,12 @@ function solo(
     fail("Unexpected candidate routing");
   return result;
 }
-export function board(names: string[], bpm: number, seconds: number, titles?: string[]) {
+export function board(
+  names: string[],
+  bpm: number,
+  seconds: number,
+  titles?: string[],
+) {
   return (
     [
       '<REAPER_PROJECT 0.1 "7" 1',
@@ -345,7 +375,10 @@ export function board(names: string[], bpm: number, seconds: number, titles?: st
       ...names.map((file, i) =>
         [
           "  <TRACK",
-          '    NAME "' + file + (titles ? " - " + titles[i % titles.length] : "") + '"',
+          '    NAME "' +
+            file +
+            (titles ? " - " + titles[i % titles.length] : "") +
+            '"',
           "    MUTESOLO 0 " + (i === 0 ? 1 : 0) + " 0",
           "    <ITEM",
           "      POSITION 0",
@@ -379,8 +412,14 @@ const manifest = z.object({
     }),
   ),
 });
-async function compare(ws: Workspace, a: z.infer<typeof input>, dry: boolean) {
-  const raw = await getText(ws, a.project),
+async function compare(
+  ws: Workspace,
+  a: z.infer<typeof input>,
+  dry: boolean,
+  mapped?: Awaited<ReturnType<typeof applyMap>>,
+  matchSolos = false,
+) {
+  const raw = mapped?.project ?? (await getText(ws, a.project)),
     s = section(raw, a.region),
     entries = await library(ws, a.library),
     fx = new Map<string, string>(),
@@ -439,7 +478,8 @@ async function compare(ws: Workspace, a: z.infer<typeof input>, dry: boolean) {
     const bedBands = spectrum(bed).bandsDbfs;
     const choices = [],
       names: string[] = [],
-      mixes = [];
+      mixes = [],
+      solos = [];
     for (const [i, v] of a.variants.entries()) {
       const id = String.fromCharCode(65 + i),
         base = buildCandidate(p, a.source, v, fx, 0, s);
@@ -466,15 +506,18 @@ async function compare(ws: Workspace, a: z.infer<typeof input>, dry: boolean) {
         ]),
       );
       const soloName = id + " solo";
-      await writeFile(
-        path.join(dir, soloName + ".wav"),
-        encodeWav({
-          ...dryLead,
-          channels: dryLead.channels.map((c) =>
-            c.map((x) => x * 10 ** (trim / 20)),
-          ),
-        }),
-      );
+      if (matchSolos)
+        solos.push({ file: soloName, audio: dryLead, input: measurement });
+      else
+        await writeFile(
+          path.join(dir, soloName + ".wav"),
+          encodeWav({
+            ...dryLead,
+            channels: dryLead.channels.map((c) =>
+              c.map((x) => x * 10 ** (trim / 20)),
+            ),
+          }),
+        );
       mixes.push({ file: id, audio, input: measureListeningAudio(audio) });
       names.push(id + " mix");
       choices.push({
@@ -491,29 +534,63 @@ async function compare(ws: Workspace, a: z.infer<typeof input>, dry: boolean) {
         variant: v,
       });
     }
+    if (mapped)
+      await writeFile(path.join(dir, "Listening map.json"), mapped.receipt);
+    const soloCopies = solos.length
+      ? matchListeningCopies(solos, a.targetLeadLufs).copies
+      : [];
+    for (const [i, c] of soloCopies.entries())
+      await writeFile(path.join(dir, solos[i]!.file + ".wav"), c.wav);
+    const boardNames = [
+      ...names,
+      ...names.map((n) => n.replace(" mix", " solo")),
+    ];
+    const boardTitles = [...choices, ...choices].map((c) => c.name);
+    if (mapped?.reference) {
+      const { audio, start } = mapped.reference;
+      const ref = excerpt(audio, { start, end: start + s.end - s.start });
+      mixes.push({
+        file: "Reference",
+        audio: ref,
+        input: measureListeningAudio(ref),
+      });
+      names.push("Reference");
+      boardNames.push("Reference");
+      boardTitles.push("Source excerpt");
+    }
     const { copies } = matchListeningCopies(mixes, -18);
     for (const [i, c] of copies.entries())
       await writeFile(path.join(dir, names[i] + ".wav"), c.wav);
     const switchboard = path.join(dir, "Audition.rpp");
+    const listeningBoard = board(
+      boardNames,
+      Number(p.match(/^  TEMPO (\S+)/m)?.[1]),
+      s.end - s.start,
+      boardTitles,
+    );
     await writeFile(
       switchboard,
-      board(
-        [...names, ...names.map((n) => n.replace(" mix", " solo"))],
-        Number(p.match(/^  TEMPO (\S+)/m)?.[1]),
-        s.end - s.start,
-        choices.map(c => c.name),
-      ),
+      mapped ? markSections(listeningBoard, mapped.spans, 0) : listeningBoard,
     );
     const receipt = relative(ws, path.join(dir, "studio.json"));
     await ws.writeNew(
       receipt,
       JSON.stringify(
         {
+          ...(mapped
+            ? {
+                listeningMap: "Listening map.json",
+                mapHash: digest(mapped.receipt),
+              }
+            : {}),
           section: s,
           source: a.project,
           region: a.region,
           deps: prepared.deps,
           choices,
+          ...(soloCopies.length
+            ? { soloLevels: soloCopies.map((c) => c.report.output) }
+            : {}),
           levels: copies.map((c) => c.report.output),
         },
         null,
@@ -533,6 +610,47 @@ export async function runStudio(
   a: z.infer<typeof schema>,
   dry: boolean,
 ) {
+  if (a.operation === "map_reference") return recordMap(ws, a, dry);
+  if (a.operation === "layer_lead") {
+    const layers = [a.core, ...a.supports];
+    if (new Set(layers.map((l) => l.role ?? l.patch)).size !== layers.length)
+      fail("Give each layer a distinct role or patch name");
+    return compare(
+      ws,
+      input.parse({
+        operation: "audition",
+        project: a.project,
+        region: a.region,
+        source: a.source,
+        library: a.library,
+        targetLeadLufs: a.targetLeadLufs,
+        variants: [
+          { name: "Single lead", layers: [a.core] },
+          { name: "Layered lead", layers },
+        ],
+      }),
+      dry,
+      undefined,
+      true,
+    );
+  }
+  if (a.operation === "rebuild") {
+    const mapped = await applyMap(ws, a, await getText(ws, a.project));
+    const request = input.parse({
+      operation: "audition",
+      project: a.project,
+      source: a.source,
+      region: a.region,
+      library: a.library,
+      targetLeadLufs: a.targetLeadLufs,
+      variants: a.patches.map((p) => ({ name: p, layers: [{ patch: p }] })),
+    });
+    return {
+      ...(await compare(ws, request, dry, mapped)),
+      referenceMap: a.map,
+      sections: mapped.spans,
+    };
+  }
   if (a.operation === "load_surge_patch") return loadSurge(ws, a, dry);
   if (a.operation === "attach_previews") {
     const entries = await library(ws, a.library);

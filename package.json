@@ -18,6 +18,7 @@
     "./rpp": "./dist/src/rpp/index.js"
   },
   "files": [
+    "skills",
     "dist/src",
     "vendor",
     "docs",
@@ -27,6 +28,7 @@
     "LICENSE",
     "scripts/alpha-check.mjs",
     "scripts/contract-check.mjs",
+    "scripts/skills-demo.mjs",
     "scripts/live-check.mjs",
     "scripts/reaper-headless-check.mjs",
     "scripts/lifecycle-check.mjs",

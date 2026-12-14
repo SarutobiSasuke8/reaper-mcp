@@ -1,5 +1,19 @@
 # reaper-mcp
 
+## A mix check with a bundled skill
+
+An agent asked to check a rendered mix can load `skill://reaper-mcp/mix-check/SKILL.md`, verify its manifest, then use the existing `reaper_analyze` tool. Run this repeatable example after `npm ci && npm run build`:
+
+```powershell
+node scripts/skills-demo.mjs
+```
+
+The scripted agent loads the mix-check entry with `skills/get`, reads its instructions with `resources/read`, verifies SHA-256 and byte size, and analyses a 4-second synthetic WAV with opposite channel polarity. It reports mono cancellation and follows the guide's advice to inspect widening and polarity before editing. This example exercises real stdio requests and the analyser, without REAPER or a model call. It uses an existing WAV; for a project mix the guide first calls `reaper_render` with `target: mix` and analyses the returned WAV path. Rendering requires installed REAPER and the write gate.
+
+The packaged guides also cover reference matching, safe live FX edits and a dance arrangement pass. Session setup is omitted because there is no session-template/mastering-chain preset. Frequency-specific low-end mono analysis remains pending; broadband stereo checks are not a substitute.
+
+The adapter implements the [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview.md) methods on SDK 1.32.2 without migrating the server or adding tools. `server/discover` declares resources and `io.modelcontextprotocol/skills`; list/get/read include cache metadata and complete byte manifests. The small catalogue fits a single page, with no continuation cursor. Legacy `initialize` advertises resources and an experimental extension hint. Discovery reports only SDK v1's supported protocol revisions, not full support for the newer stateless MCP transport. Clients must support these extension methods on the negotiated legacy connection; automatic loading in Claude has not been verified. Reading a resource alone does not activate a skill or authorise writes.
+
 An agent-first MCP server for [REAPER](https://www.reaper.fm/), built by Alexei Udall.
 
 Find published Windows builds on [npm](https://www.npmjs.com/package/@sarutobi-sasuke/reaper-mcp) and matching archives in [GitHub releases](https://github.com/SarutobiSasuke8/reaper-mcp/releases). For pre-publication acceptance, install the tested archive from the [Windows guide](docs/install-windows.md#candidate-acceptance-from-an-mcp-client).
@@ -37,7 +51,7 @@ For another stdio client, use `npx` with arguments `-y @sarutobi-sasuke/reaper-m
 - Two modes:
   - **Offline:** write `.RPP` projects from a backend-neutral song model and render headlessly with `reaper -renderproject`.
   - **Live today:** Lua bridge inspection of projects, tracks and FX, plus guarded track name/gain/pan/mute edits. Native track/instrument insertion, MIDI clips, CC/dynamics ramps, named keyswitch articulations, guarded existing-note/keyswitch edits, scoped CC ramp replacement and save/reopen/section renders are also available. See [performance editing](docs/performance-control.md). The development branch adds guarded [live FX parameter editing](docs/windows-alpha.md#adjust-a-live-plugin). It also adds [loudness-matched A/B listening projects, sidechain sends, native stems and scoped FX automation](docs/windows-alpha.md#audition-two-versions-at-matched-loudness). Several edits can run as one undo step with `live_batch`, and tracks can be addressed by GUID; see [batches](docs/windows-alpha.md#several-edits-as-one-undo-step). Transport, markers and regions, the tempo map and audio items are covered in [arranging a live session](docs/windows-alpha.md#arrange-a-live-session).
-- Builds on MIT-licensed audio-analysis and composition code from [lmms-mcp](https://github.com/SarutobiSasuke8/lmms-mcp). `live_compose_piece` writes a whole piece from a style or persona into the live project, and `live_write_part` writes single parts; see [composing](docs/windows-alpha.md#compose-in-a-live-session). `live_auto_mix` then balances the tracks and sets the loudness by measuring stems, and confirms the result on a fresh render; see [auto-mix](docs/windows-alpha.md#auto-mix-a-live-session). `live_build_dj_set` analyses WAV tracks and builds a beatmatched, harmonically ordered set on two decks; see [DJ sets](docs/windows-alpha.md#build-a-dj-set). `live_lint_arrangement` checks the notes for clashes and gives fixes, and `live_apply_groove` adds swing and humanise; see [notes](docs/windows-alpha.md#check-and-loosen-the-notes). `check_finished_piece` checks a saved project and its render before a piece is called finished; see [finish checks](docs/finish-checks.md). Vocal workflows remain roadmap work.
+- Builds on MIT-licensed audio-analysis and composition code from [lmms-mcp](https://github.com/SarutobiSasuke8/lmms-mcp). `live_compose_piece` writes a whole piece from a style or persona into the live project, and `live_write_part` writes single parts; see [composing](docs/windows-alpha.md#compose-in-a-live-session). `live_auto_mix` then balances the tracks and sets the loudness by measuring stems, and confirms the result on a fresh render; see [auto-mix](docs/windows-alpha.md#auto-mix-a-live-session). `live_build_dj_set` analyses WAV tracks and builds a beatmatched, harmonically ordered set on two decks; see [DJ sets](docs/windows-alpha.md#build-a-dj-set). `live_lint_arrangement` checks the notes for clashes and gives fixes, and `live_apply_groove` adds swing and humanise; see [notes](docs/windows-alpha.md#check-and-loosen-the-notes). `check_finished_piece` checks a saved project and its render before a piece is called finished; see [finish checks](docs/finish-checks.md). `export_loop_pack` cuts one render into seamless, tempo-tagged loops and one-shots; see [loop packs](docs/loop-packs.md). Vocal workflows remain roadmap work.
 
 ## Arrangement and finishing
 
@@ -48,6 +62,12 @@ Arrange two forms from a named passage, audition targeted mix fixes, measure syn
 Enable editing and call `perform_lead_pass` through `reaper_run` in offline mode. Select a named region and a lead track containing one matching unlooped, note-only MIDI item. Supply the scale pitch classes (C = 0), and ordered harmony spans with duration in quarter-note beats, root and allowed chord tones. Harmony must cover the passage. Set `preserveNotes` for the opening motif. Optionally provide aligned kick/bass WAVs and the start time on their **source** timeline.
 
 Dry run previews the parts without opening REAPER. A full run measures a half-second note through the saved instrument chain, estimates its attack and release, preserves the protected notes, and renders connected and rhythmic alternatives in private REAPER sessions. Full editable projects keep the original backing. Compare.rpp switches between matched drop excerpts. The performance report includes exact MIDI notes and timings, measured levels, and motif, scale, overlap and articulation checks. A probe measures one pitch and velocity. The supplied chord map and listening decision remain musical inputs.
+
+## Refine one melody bar
+
+Enable editing and call `refine_melody_bar` through `reaper_run` in offline mode. Provide the saved project, lead track, named region, scale pitch classes, and three distinct in-scale landing pitches per bar in `targets`. The region must match one unlooped monophonic MIDI item in a constant-tempo project. Set `preserveNotes` to protect the opening.
+
+Use `map` to see the original and proposed pitches by bar. Use `workbench` to create an editable project with the original active on every bar. Select a lead item and press T to cycle takes, then save your choices in REAPER. Use `audition` with a one-based `bar` for matched full-mix excerpts with neighbouring bars. To export one choice programmatically, use `keep` with the same musical inputs, a choice of A, B or C, the returned hash as `sourceHash`, and a new sibling project filename as `output`.
 
 ## Production Studio
 
@@ -88,3 +108,14 @@ Live composition: [MIDI and instrument workflow](docs/live-music.md). Optional a
 Performance control and local quartet templates: [usage](docs/performance-control.md). BBC palette and solo-string limitations: [instrument reference](docs/bbc-discover.md).
 
 `reaper_analyze` accepts an optional workspace-relative `referencePath` WAV, validated with the same path and size rules as `file`. When supplied, `referenceMatch` reports RMS level-match gain and band, slope and width deltas. Missing or undecodable references return a tool error.
+
+### Musical direction and cross-cue listening tests
+
+Enable editing and call `musical_direction` with offline `reaper_run`. The four operations share a workspace.
+
+1. **plan** takes a cue name, independent song family, development/holdout split, role (hook, counterline, arp or sustained lead), intent, the same passage spec as `perform_lead_pass`, and a new JSON output path. The plan freezes the RPP hash, phrase controls and feedback used. Intent records the listening brief. Role and explicit correction tags control MIDI generation.
+2. **audition** takes the plan path. It measures the saved instrument, preserves the opening notes and renders the existing generator and the directed performance over the same backing. Open the returned Blind.rpp and switch exclusive solo between Listen A and Listen B. The folder also contains the two editable MIDI projects. Leave the named projects and trial receipt closed until voting.
+3. **feedback** takes the trial path, A and B decisions (keep/edit/reject, optionally editMinutes and 1–5 ratings for roleFit, harmony, phrasing and mixClarity), preferred (A/B/tie/neither), reason, and optional advice for future takes of this role. Give edits in your own words and explicitly choose any transferable tags: more space, more movement, longer notes, shorter notes, smoother leaps, stronger accents. Each blind trial accepts one verdict. Future plans automatically consult development feedback in the workspace for that role, excluding the same song family. Supply an explicit feedback file list to freeze a training set, or an empty list to disable transfer.
+4. **benchmark** takes the trial paths, one per independent song family. It returns first-pass keep rates for both methods, preferences, edit time when provided, raw pitch and timing checks, stereo mix measurements, review flags and matched-copy levels. Unrated trials stay unscored. Harmony checks use the supplied chord map. Whole-mix peak, loudness and stereo checks cannot establish that the foreground part is audible.
+
+For an evaluation round, freeze the generator revision, feedback list and briefs before rendering. Keep alternate arrangements of a composition in one family. Balance roles, tempi, instruments and backing density across unrelated cues in each split. Rate each take in context for its intended role, groove, phrase shape and audibility before revealing the version. Report paired keep rates and edit minutes by role, plus ties, rejections and the number rated. To isolate the contribution of listening feedback, set `comparison` to `feedback` to audition the role defaults against the same role with learned controls on fresh families with same-role training examples. Reserve fresh holdouts after acting on results.

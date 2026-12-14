@@ -397,6 +397,337 @@ function pumpRound1(x) {
   return Number(x.toFixed(1));
 }
 
+function emptyDynamics() {
+  return { peakDb: null, rmsDb: null, crestDb: null, rangeDb: null, windows: 0, squashed: false };
+}
+
+function dynamicsRound1(value) {
+  return Number(value.toFixed(1)) + 0;
+}
+
+// Measure whole-track levels and the gated loudness range of complete mono-folded windows.
+export function dynamics({ sampleRate, channels }, { windowSec = 0.4, gateDb = -70 } = {}) {
+  const windowFrames = Math.floor(windowSec * sampleRate);
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0 ||
+      !Number.isFinite(windowSec) || windowSec <= 0 ||
+      !Number.isFinite(gateDb) || !Number.isFinite(windowFrames) || windowFrames < 1) {
+    throw new RangeError('invalid dynamics options');
+  }
+
+  if (!Array.isArray(channels) || channels.length === 0) return emptyDynamics();
+  const frames = channels.reduce((shortest, channel) => Math.min(shortest, channel.length), Infinity);
+  if (!Number.isFinite(frames) || frames === 0) return emptyDynamics();
+
+  let peak = 0;
+  let power = 0;
+  let windowPower = 0;
+  let windowSamples = 0;
+  const levelsDb = [];
+  for (let i = 0; i < frames; i++) {
+    let sum = 0;
+    for (const channel of channels) sum += channel[i];
+    const sample = sum / channels.length;
+    const squared = sample * sample;
+    peak = Math.max(peak, Math.abs(sample));
+    power += squared;
+    windowPower += squared;
+    windowSamples++;
+    if (windowSamples === windowFrames) {
+      const levelDb = 10 * Math.log10(windowPower / windowFrames);
+      if (levelDb > gateDb) levelsDb.push(levelDb);
+      windowPower = 0;
+      windowSamples = 0;
+    }
+  }
+  if (peak === 0 || power === 0) return emptyDynamics();
+
+  const peakDb = 20 * Math.log10(peak);
+  const rmsDb = 10 * Math.log10(power / frames);
+  const crestDb = dynamicsRound1(peakDb - rmsDb);
+  const windows = levelsDb.length;
+  let rangeDb = null;
+  if (windows >= 2) {
+    levelsDb.sort((a, b) => a - b);
+    const low = levelsDb[Math.round(0.10 * (windows - 1))];
+    const high = levelsDb[Math.round(0.95 * (windows - 1))];
+    rangeDb = dynamicsRound1(high - low);
+  }
+  return {
+    peakDb: dynamicsRound1(peakDb),
+    rmsDb: dynamicsRound1(rmsDb),
+    crestDb,
+    rangeDb,
+    windows,
+    squashed: crestDb < 6 && rangeDb !== null && rangeDb < 3,
+  };
+}
+
+const clipHalfWidth = 8;
+const clipTapCount = 16;
+const emptyClip = Object.freeze({
+  samplePeakDb: null,
+  truePeakDb: null,
+  clippedSamples: 0,
+  clipRuns: 0,
+  dcOffset: null,
+  overs: false,
+  clipped: false,
+  dcWarning: false,
+});
+
+function clipSinc(d) {
+  if (Math.abs(d) >= clipHalfWidth) return 0;
+  if (d === 0) return 1;
+  return Math.sin(Math.PI * d) / (Math.PI * d);
+}
+
+function clipInterpolationTaps(oversample) {
+  const filters = [];
+  for (let k = 1; k < oversample; k++) {
+    const f = k / oversample;
+    const taps = new Float64Array(clipTapCount);
+    let t = 0;
+    for (let j = -clipHalfWidth + 1; j <= clipHalfWidth; j++, t++) {
+      const d = f - j;
+      taps[t] = clipSinc(d) * 0.5 * (1 + Math.cos((Math.PI * d) / clipHalfWidth));
+    }
+    filters.push(taps);
+  }
+  return filters;
+}
+
+export function clipCheck(
+  { sampleRate, channels } = {},
+  { clipThreshold = 0.999, oversample = 4 } = {},
+) {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+    throw new RangeError('sampleRate must be finite and greater than 0');
+  }
+  if (!Number.isFinite(clipThreshold) || clipThreshold <= 0) {
+    throw new RangeError('clipThreshold must be finite and greater than 0');
+  }
+  if (!Number.isInteger(oversample) || oversample < 1 || oversample > 16) {
+    throw new RangeError('oversample must be an integer from 1 to 16');
+  }
+
+  if (!Array.isArray(channels) || channels.length === 0) return emptyClip;
+
+  let n = Infinity;
+  for (const ch of channels) {
+    const len = ch == null ? 0 : ch.length;
+    if (len < n) n = len;
+  }
+  if (!Number.isFinite(n) || n <= 0) return emptyClip;
+
+  const taps = clipInterpolationTaps(oversample);
+  let sp = 0;
+  let tp = 0;
+  let clippedSamples = 0;
+  let clipRuns = 0;
+  let dc = 0;
+
+  for (const ch of channels) {
+    let run = 0;
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const v = ch[i];
+      const a = Math.abs(v);
+      if (a > sp) sp = a;
+      if (a >= clipThreshold) {
+        clippedSamples++;
+        run++;
+        if (run === 3) clipRuns++;
+      } else {
+        run = 0;
+      }
+      sum += v;
+
+      for (let k = 0; k < taps.length; k++) {
+        const tap = taps[k];
+        let y = 0;
+        for (let t = 0; t < clipTapCount; t++) {
+          const idx = i - clipHalfWidth + 1 + t;
+          if (idx >= 0 && idx < n) y += ch[idx] * tap[t];
+        }
+        const ay = Math.abs(y);
+        if (ay > tp) tp = ay;
+      }
+    }
+    const channelDc = Math.abs(sum / n);
+    if (channelDc > dc) dc = channelDc;
+  }
+
+  if (sp === 0) return emptyClip;
+  if (tp < sp) tp = sp;
+
+  const samplePeakDb = dynamicsRound1(20 * Math.log10(sp));
+  const truePeakDb = dynamicsRound1(20 * Math.log10(tp));
+  const dcOffset = Number(dc.toFixed(4)) + 0;
+
+  return {
+    samplePeakDb,
+    truePeakDb,
+    clippedSamples,
+    clipRuns,
+    dcOffset,
+    overs: truePeakDb > -1,
+    clipped: clipRuns > 0,
+    dcWarning: dcOffset > 0.01,
+  };
+}
+
+// Measure silence and peaks at the render boundaries across all channels.
+export function edgeCheck({ sampleRate, channels } = {}, { gateDb = -60, edgeMs = 5 } = {}) {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+    throw new RangeError('sampleRate must be finite and greater than 0');
+  }
+  if (!Number.isFinite(gateDb) || gateDb >= 0) {
+    throw new RangeError('gateDb must be finite and less than 0');
+  }
+  if (!Number.isFinite(edgeMs) || edgeMs <= 0) {
+    throw new RangeError('edgeMs must be finite and greater than 0');
+  }
+
+  const emptyEdges = {
+    leadSilenceSec: null,
+    tailSilenceSec: null,
+    startLevelDb: null,
+    endLevelDb: null,
+    abruptStart: false,
+    abruptEnd: false,
+    padded: false,
+  };
+
+  if (!Array.isArray(channels) || channels.length === 0) return emptyEdges;
+
+  let n = Infinity;
+  for (const ch of channels) {
+    const len = ch == null ? 0 : ch.length;
+    if (len < n) n = len;
+  }
+  if (!Number.isFinite(n) || n === 0) return emptyEdges;
+
+  const gate = 10 ** (gateDb / 20);
+  const windowFrames = Math.max(1, Math.round((edgeMs * sampleRate) / 1000));
+  const tailStart = Math.max(0, n - windowFrames);
+  let first = -1;
+  let last = -1;
+  let startPeak = 0;
+  let endPeak = 0;
+  for (let frame = 0; frame < n; frame++) {
+    let peak = 0;
+    for (const channel of channels) {
+      const magnitude = Math.abs(channel[frame]);
+      if (magnitude > peak) peak = magnitude;
+    }
+    if (peak >= gate) {
+      if (first < 0) first = frame;
+      last = frame;
+    }
+    if (frame < windowFrames && peak > startPeak) startPeak = peak;
+    if (frame >= tailStart && peak > endPeak) endPeak = peak;
+  }
+  if (first < 0) return emptyEdges;
+
+  const leadSilenceSec = Number((first / sampleRate).toFixed(3)) + 0;
+  const tailSilenceSec = Number(((n - 1 - last) / sampleRate).toFixed(3)) + 0;
+  const startLevelDb = startPeak > 0 ? dynamicsRound1(20 * Math.log10(startPeak)) : null;
+  const endLevelDb = endPeak > 0 ? dynamicsRound1(20 * Math.log10(endPeak)) : null;
+
+  return {
+    leadSilenceSec,
+    tailSilenceSec,
+    startLevelDb,
+    endLevelDb,
+    abruptStart: startLevelDb !== null && startLevelDb > -20,
+    abruptEnd: endLevelDb !== null && endLevelDb > -20,
+    padded: leadSilenceSec > 0.5 || tailSilenceSec > 3,
+  };
+}
+
+function emptyDropouts() {
+  return { gapCount: 0, longestGapSec: null, totalGapSec: 0, gaps: [], dropouts: false };
+}
+
+function dropoutSeconds(frames, sampleRate) {
+  return Number((frames / sampleRate).toFixed(3)) + 0;
+}
+
+// A gap starts after audible content and only counts once audio resumes.
+export function dropoutCheck(
+  { sampleRate, channels } = {},
+  { gateDb = -60, minGapMs = 100, maxGaps = 8 } = {},
+) {
+  if (!(Number.isFinite(sampleRate) && sampleRate > 0)) {
+    throw new RangeError('sampleRate must be finite and > 0');
+  }
+  if (!(Number.isFinite(gateDb) && gateDb < 0)) {
+    throw new RangeError('gateDb must be finite and < 0');
+  }
+  if (!(Number.isFinite(minGapMs) && minGapMs > 0)) {
+    throw new RangeError('minGapMs must be finite and > 0');
+  }
+  if (!(Number.isInteger(maxGaps) && maxGaps >= 1)) {
+    throw new RangeError('maxGaps must be an integer >= 1');
+  }
+
+  if (!Array.isArray(channels) || channels.length === 0) {
+    return emptyDropouts();
+  }
+
+  const frames = channels.reduce((shortest, channel) => Math.min(shortest, channel.length), channels[0].length);
+  if (frames === 0) {
+    return emptyDropouts();
+  }
+
+  const gate = 10 ** (gateDb / 20);
+  const minFrames = Math.max(1, Math.round((minGapMs * sampleRate) / 1000));
+  const gaps = [];
+  let heardAudio = false;
+  let gapStart = -1;
+  let gapCount = 0;
+  let longestGap = 0;
+  let totalGap = 0;
+
+  for (let frame = 0; frame < frames; frame++) {
+    let peak = 0;
+    for (const channel of channels) {
+      const magnitude = Math.abs(channel[frame]);
+      if (magnitude > peak) peak = magnitude;
+    }
+
+    if (peak < gate) {
+      if (heardAudio && gapStart < 0) gapStart = frame;
+      continue;
+    }
+
+    heardAudio = true;
+    if (gapStart < 0) continue;
+    const duration = frame - gapStart;
+    if (duration >= minFrames) {
+      gapCount++;
+      longestGap = Math.max(longestGap, duration);
+      totalGap += duration;
+      if (gaps.length < maxGaps) {
+        gaps.push({
+          startSec: dropoutSeconds(gapStart, sampleRate),
+          durSec: dropoutSeconds(duration, sampleRate),
+        });
+      }
+    }
+    gapStart = -1;
+  }
+
+  if (gapCount === 0) return emptyDropouts();
+  return {
+    gapCount,
+    longestGapSec: dropoutSeconds(longestGap, sampleRate),
+    totalGapSec: dropoutSeconds(totalGap, sampleRate),
+    gaps,
+    dropouts: true,
+  };
+}
+
 export function analyze(audio, { sections = [], pitch = false, expectedBpm, expectedKey, expectedSwing, reference } = {}) {
   const requestedSwing = expectedSwing === undefined ? undefined : parseExpectedSwing(expectedSwing);
   const expectedCamelot = expectedKey === undefined ? undefined : parseExpectedKey(expectedKey);
@@ -447,6 +778,14 @@ export function analyze(audio, { sections = [], pitch = false, expectedBpm, expe
     ? pumpDepth(audio, { bpm: arrangementBpm }) : null;
   const report = {
     pump,
+    lowEnd: lowEndMono(audio),
+    bandWidth: sampleRate > 2 * bandWidthHighCut
+      ? bandWidth(audio)
+      : emptyBandWidth(audio.channels.length === 2),
+    dynamics: dynamics(audio),
+    clip: clipCheck(audio),
+    edges: edgeCheck(audio),
+    dropouts: dropoutCheck(audio),
     arrangement,
     rhythm,
     key,
@@ -487,6 +826,35 @@ export function loopJoinClicks(loop) {
 // Plain-language warnings an agent can act on without listening.
 export function advise(report, { loop = false, targetLufs } = {}) {
   const notes = [];
+  const lowEnd = report.lowEnd;
+  if (lowEnd && lowEnd.stereo && !lowEnd.monoLowEnd) notes.push('The low end below 120 Hz is not mono-safe: centre the bass and kick or narrow the low band.');
+  if (report.bandWidth?.stereo && report.bandWidth.widthRising === false) {
+    notes.push('The stereo image does not widen with frequency: keep the bass narrow and push width into the highs.');
+  }
+  if (report.dynamics?.squashed === true) {
+    notes.push('The mix is heavily compressed (low crest factor and little loudness movement): ease the bus limiter or let sections breathe.');
+  }
+  if (report.clip?.clipped) {
+    notes.push('The render hard-clips: lower the master or the limiter ceiling until no runs of clipped samples remain.');
+  } else if (report.clip?.overs) {
+    notes.push("True peak is above -1 dBTP: set the limiter ceiling to -1 dBTP so streaming encoders don't distort it.");
+  }
+  if (report.clip?.dcWarning) {
+    notes.push('The render carries DC offset: add a high-pass or DC filter on the master.');
+  }
+  if (report.edges?.abruptStart) {
+    notes.push("The render starts abruptly: add a short fade-in or trim to a zero crossing so it doesn't click.");
+  }
+  if (report.edges?.abruptEnd) {
+    notes.push('The render ends abruptly: add a fade-out or let the tail ring out instead of cutting it off.');
+  }
+  if (report.edges?.padded) {
+    notes.push('The render carries long dead air at the start or end: trim the silence before export.');
+  }
+  if (report.dropouts?.dropouts) {
+    const { gapCount, longestGapSec } = report.dropouts;
+    notes.push(`The render drops out mid-track (${gapCount} gap(s), longest ${longestGapSec} s): check for muted buses, samples that stop early or render glitches.`);
+  }
   const pump = report.pump;
   if (pump && pump.beats >= 8 && pump.pumping && ![0, 1, pump.profileDb.length - 1].includes(pump.dipSlice)) {
     notes.push("The sidechain dip lands mid-beat: check the sidechain trigger is on the kick.");
@@ -1384,4 +1752,198 @@ export function findDrops(bars, { rise = 6, window = 4, minGap = 8 } = {}) {
     }
   }
   return drops;
+}
+
+// Low-end mono maths ported from lingxi-gbv-20261127-01.
+export function lowEndMono({ sampleRate, channels }, { cutoff = 120, window = 0.5 } = {}) {
+  if (!Number.isFinite(cutoff) || cutoff <= 0 || cutoff >= sampleRate / 2) {
+    throw new RangeError('cutoff must be finite, > 0 and < sampleRate/2');
+  }
+  if (!Number.isFinite(window) || window <= 0) {
+    throw new RangeError('window must be finite and > 0');
+  }
+
+  const empty = {
+    stereo: false,
+    correlation: null,
+    sideToMidDb: null,
+    minWindowCorrelation: null,
+    monoLowEnd: true,
+  };
+
+  if (!Array.isArray(channels) || channels.length !== 2) {
+    return empty;
+  }
+
+  const n = Math.min(channels[0].length, channels[1].length);
+  const a = Math.exp(-2 * Math.PI * cutoff / sampleRate);
+  const b = 1 - a;
+
+  function lowpass(ch) {
+    const out = new Float64Array(n);
+    let p1 = 0;
+    let p2 = 0;
+    for (let i = 0; i < n; i++) {
+      p1 = b * ch[i] + a * p1;
+      p2 = b * p1 + a * p2;
+      out[i] = p2;
+    }
+    return out;
+  }
+
+  const l = lowpass(channels[0]);
+  const r = lowpass(channels[1]);
+
+  let ll = 0;
+  let rr = 0;
+  let lr = 0;
+  let mm = 0;
+  let ss = 0;
+  for (let i = 0; i < n; i++) {
+    const lv = l[i];
+    const rv = r[i];
+    ll += lv * lv;
+    rr += rv * rv;
+    lr += lv * rv;
+    const mid = (lv + rv) / 2;
+    const side = (lv - rv) / 2;
+    mm += mid * mid;
+    ss += side * side;
+  }
+
+  const emptyStereo = {
+    stereo: true,
+    correlation: null,
+    sideToMidDb: null,
+    minWindowCorrelation: null,
+    monoLowEnd: true,
+  };
+
+  if (!(ll > 0 && rr > 0)) {
+    return emptyStereo;
+  }
+
+  const round1 = (x) => Number(x.toFixed(1));
+  const round2 = (x) => Number(x.toFixed(2));
+
+  const correlation = round2(lr / Math.sqrt(ll * rr));
+
+  let sideToMidDb;
+  if (mm === 0) {
+    sideToMidDb = 90;
+  } else {
+    const db = 10 * Math.log10(ss / mm);
+    sideToMidDb = round1(Math.max(-90, Math.min(90, db)));
+  }
+
+  const w = Math.round(window * sampleRate);
+  if (w < 1 || !Number.isFinite(w)) throw new RangeError('window must span at least one sample');
+  let minCorr = null;
+  for (let s = 0; s + w <= n; s += w) {
+    let wll = 0;
+    let wrr = 0;
+    let wlr = 0;
+    for (let i = s; i < s + w; i++) {
+      const lv = l[i];
+      const rv = r[i];
+      wll += lv * lv;
+      wrr += rv * rv;
+      wlr += lv * rv;
+    }
+    if (wll > 0 && wrr > 0) {
+      const wc = wlr / Math.sqrt(wll * wrr);
+      if (minCorr === null || wc < minCorr) minCorr = wc;
+    }
+  }
+  const minWindowCorrelation = minCorr === null ? null : round2(minCorr);
+
+  const monoLowEnd = correlation >= 0.9 && sideToMidDb <= -15;
+
+  return { stereo: true, correlation, sideToMidDb, minWindowCorrelation, monoLowEnd };
+}
+
+const bandWidthHighCut = 4000;
+
+function emptyBandWidth(stereo) {
+  return { stereo, low: null, mid: null, high: null, lowMono: true, widthRising: null };
+}
+
+function cascadedLowPass(cutoff, sampleRate) {
+  const decay = Math.exp(-2 * Math.PI * cutoff / sampleRate);
+  const input = 1 - decay;
+  let first = 0;
+  let second = 0;
+  return sample => {
+    first = input * sample + decay * first;
+    second = input * first + decay * second;
+    return second;
+  };
+}
+
+function bandWidthMeter() {
+  let leftPower = 0;
+  let rightPower = 0;
+  let crossPower = 0;
+  let midPower = 0;
+  let sidePower = 0;
+  return {
+    add(left, right) {
+      leftPower += left * left;
+      rightPower += right * right;
+      crossPower += left * right;
+      const mid = (left + right) / 2;
+      const side = (left - right) / 2;
+      midPower += mid * mid;
+      sidePower += side * side;
+    },
+    measure() {
+      const correlation = leftPower > 0 && rightPower > 0
+        ? roundN(crossPower / Math.sqrt(leftPower * rightPower), 2)
+        : null;
+      let sideToMidDb;
+      if (midPower === 0 && sidePower === 0) sideToMidDb = null;
+      else if (midPower === 0) sideToMidDb = 90;
+      else sideToMidDb = roundN(Math.min(90, Math.max(-90, 10 * Math.log10(sidePower / midPower))), 1);
+      return { correlation, sideToMidDb };
+    },
+  };
+}
+
+// Stereo-width maths ported from lingxi-gbv-20261130-01. Stream each band to avoid full-track scratch buffers.
+export function bandWidth({ sampleRate, channels }, { lowCut = 120, highCut = bandWidthHighCut } = {}) {
+  if (!Number.isFinite(lowCut) || !Number.isFinite(highCut) ||
+      !(lowCut > 0 && highCut > lowCut && highCut < sampleRate / 2)) {
+    throw new RangeError('invalid crossovers');
+  }
+  if (!Array.isArray(channels) || channels.length !== 2) {
+    return emptyBandWidth(false);
+  }
+
+  const [left, right] = channels;
+  const frames = Math.min(left.length, right.length);
+  const lowLeft = cascadedLowPass(lowCut, sampleRate);
+  const lowRight = cascadedLowPass(lowCut, sampleRate);
+  const topLeft = cascadedLowPass(highCut, sampleRate);
+  const topRight = cascadedLowPass(highCut, sampleRate);
+  const lowMeter = bandWidthMeter();
+  const midMeter = bandWidthMeter();
+  const highMeter = bandWidthMeter();
+  for (let i = 0; i < frames; i++) {
+    const leftLow = lowLeft(left[i]);
+    const rightLow = lowRight(right[i]);
+    const leftTop = topLeft(left[i]);
+    const rightTop = topRight(right[i]);
+    lowMeter.add(leftLow, rightLow);
+    midMeter.add(leftTop - leftLow, rightTop - rightLow);
+    highMeter.add(left[i] - leftTop, right[i] - rightTop);
+  }
+
+  const low = lowMeter.measure();
+  const mid = midMeter.measure();
+  const high = highMeter.measure();
+  const lowMono = low.correlation === null || (low.correlation >= 0.9 && low.sideToMidDb <= -15);
+  const widthRising = [low, mid, high].some(band => band.sideToMidDb === null)
+    ? null
+    : high.sideToMidDb >= mid.sideToMidDb && mid.sideToMidDb >= low.sideToMidDb;
+  return { stereo: true, low, mid, high, lowMono, widthRising };
 }

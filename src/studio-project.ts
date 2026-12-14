@@ -25,6 +25,19 @@ const db = z.number().min(-60).max(12);
 export const layer = z
   .object({
     patch: label,
+    role: label.optional(),
+    expression: z
+      .array(
+        z
+          .object({
+            beat: z.number().nonnegative(),
+            gainDb: z.number().min(-90).max(6),
+          })
+          .strict(),
+      )
+      .min(2)
+      .max(512)
+      .optional(),
     gainDb: db.default(0),
     pan: z.number().min(-1).max(1).default(0),
     controls: z.array(controlLane).max(16).default([]),
@@ -279,6 +292,39 @@ export function buildCandidate(
     start = list.length,
     level = Number(target.match(/^    VOLPAN (\S+)/m)?.[1] ?? 1);
   const newTracks = v.layers.map((l) => {
+    const expression: string[] = [];
+    if (l.expression) {
+      if (!passage || p.includes("<TEMPOENVEX"))
+        return fail("Layer expression requires a constant-tempo region");
+      const length = ((passage.end - passage.start) * bpm) / 60;
+      const points = l.expression;
+      if (
+        points[0]!.beat !== 0 ||
+        points.some(
+          (pt, i) =>
+            pt.beat > length + 1e-7 ||
+            (i > 0 && pt.beat <= points[i - 1]!.beat),
+        )
+      )
+        fail(
+          "Layer expression must start at beat zero and ascend within the region",
+        );
+      expression.push(
+        "    <VOLENV2",
+        "      ACT 1 -1",
+        "      VIS 1 1 1",
+        "      VOLTYPE 0",
+        ...points.map(
+          (pt) =>
+            "      PT " +
+            (passage.start + (pt.beat * 60) / bpm) +
+            " " +
+            gain(pt.gainDb) +
+            " 0",
+        ),
+        "    >",
+      );
+    }
     let state = fx.get(l.patch) ?? fail("Unknown texture " + l.patch);
     for (const lane of l.controls) {
       if (!state.includes("<VST "))
@@ -306,10 +352,11 @@ export function buildCandidate(
     }
     return [
       "  <TRACK",
-      '    NAME "' + l.patch + '"',
+      '    NAME "' + (l.role ?? l.patch) + '"',
       "    VOLPAN " + gain(l.gainDb) * level + " " + l.pan + " -1 -1 1",
       "    MUTESOLO 0 0 0",
       "    MAINSEND 0 0",
+      ...expression,
       state,
       ...items.map((i) =>
         shapeItem(i, bpm, l.octave, v.performance, passage).replace(

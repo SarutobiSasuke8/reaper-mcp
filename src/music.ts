@@ -18,6 +18,7 @@ const track = z.union([
   z.number().int().min(0).max(255),
   z.string().regex(new RegExp(`^${TRACK_GUID}$`), "Track GUID must be {8-4-4-4-12} hexadecimal"),
 ]);
+const fxTrack = z.union([track, z.literal("master")]);
 const MAX_EVENTS = 2048;
 const beat = z.number().finite().min(0).max(100000);
 const note = z
@@ -102,16 +103,24 @@ export const sectionSchema = z.object({startBeat: beat, endBeat: beat,
 }).strict().refine(s => s.endBeat > s.startBeat, "Section must move forward");
 export const musicSchemas = {
   live_edit_fx_envelope_point: z.object({
-    track, fx: editIndex, fxGuid: text, parameter: editIndex, point: editIndex,
+    track: fxTrack, fx: editIndex, fxGuid: text, parameter: editIndex, point: editIndex,
     timeSeconds: z.number().min(0).max(86400), normalized: z.number().min(0).max(1),
   }).strict(),
   live_add_send: z.object({
     source: track, sourceGuid: text, destination: track, destinationGuid: text,
     pair: z.enum(["1/2","3/4"]).default("1/2"), gainDb: z.number().min(-150).max(12).default(0),
   }).strict(),
+  live_add_sidechain: z.object({
+    source: track, sourceGuid: text, destination: track, destinationGuid: text,
+    pair: z.literal("3/4").default("3/4"), gainDb: z.number().min(-150).max(12).default(0),
+    compressor: z.object({
+      threshold: z.number().min(0).max(1).default(0.1),
+      ratio: z.number().min(0).max(1).default(1),
+    }).strict().default({threshold:0.1,ratio:1}),
+  }).strict(),
   live_revert_fx_edit: z.object({ undoToken: text }).strict(),
   live_set_fx_parameter: z.object({
-    track, ...fxRef, normalized: z.number().min(0).max(1),
+    track: fxTrack, ...fxRef, normalized: z.number().min(0).max(1),
   }).strict().superRefine(checkFxRef),
   live_edit_performance: editPerformance,
   live_insert_performance: performance,
@@ -215,11 +224,11 @@ export const arrangeSchemas = {
   live_split_item: z.object({ ...itemRef, beat }).strict(),
   live_delete_item: z.object(itemRef).strict(),
   live_delete_track: z.object({ track, trackGuid: text }).strict(),
-  live_add_fx: z.object({ track, plugin: z.string().min(1).max(800).regex(/^[^\r\n\x00]+$/) }).strict(),
-  live_remove_fx: z.object({ track, fx: fxRef.fx, fxGuid: fxRef.fxGuid, fxName: fxRef.fxName }).strict()
+  live_add_fx: z.object({ track: fxTrack, plugin: z.string().min(1).max(800).regex(/^[^\r\n\x00]+$/) }).strict(),
+  live_remove_fx: z.object({ track: fxTrack, fx: fxRef.fx, fxGuid: fxRef.fxGuid, fxName: fxRef.fxName }).strict()
     .superRefine((a, ctx) => checkFxRef(a, ctx, false)),
   live_write_fx_automation: z.object({
-    track, ...fxRef,
+    track: fxTrack, ...fxRef,
     points: z.array(z.object({
       beat, normalized: z.number().min(0).max(1), shape: z.number().int().min(0).max(5).optional(),
     }).strict()).min(1).max(512),
@@ -231,7 +240,7 @@ export const arrangeSchemas = {
 };
 const arrangeDescriptions: Record<keyof typeof arrangeSchemas, string> = {
   live_revert_batch: "Undo one applied batch using its token, only while that batch is still the current native undo step.",
-  live_add_gain_ride: "Append a dedicated stereo gain effect with linear dB automation. Positions use seconds, quarter notes or zero-based fractional bars. Start and end at unity. Use a unique rideId and a track GUID. Existing fader automation and pre-FX sends are unaffected.",
+  live_add_gain_ride: "Append a dedicated gain effect on channels 1/2 of a stereo or four-channel track with linear dB automation. Positions use seconds, quarter notes or zero-based fractional bars. Start and end at unity. Use a unique rideId and a track GUID. Existing fader automation and pre-FX sends are unaffected.",
   live_transport: "Control playback: play, stop, pause, seek (beat) or set_loop (enabled and/or startBeat with endBeat). Read /project/transport for state. Not a project edit: no undo step and not allowed in live_batch. Refused while REAPER is recording; recording is not controlled by this server.",
   live_add_marker: "Add a marker at beat, or a region when endBeat is given. Returns its id. Read /markers to list them.",
   live_edit_marker: "Rename or move a marker or region found by id and isRegion from /markers. Omitted fields are kept.",
@@ -242,9 +251,9 @@ const arrangeDescriptions: Record<keyof typeof arrangeSchemas, string> = {
   live_edit_item: "Edit one MIDI or audio item: startBeat, lengthBeats, mute, gainDb, fades, name, or toTrack to move it. Read /tracks/{track}/items for index and GUID. Item indexes follow timeline order, so list the items again after moving or splitting.",
   live_split_item: "Split one item at a project beat inside it. Returns both halves.",
   live_delete_item: "Delete one item, guarded by its GUID.",
-  live_add_fx: "Add an installed effect or instrument to the end of a track's FX chain. plugin is an exact name or identifier from /plugins, for example \"VST: ReaEQ (Cockos)\". Returns its chain index, GUID and parameter count.",
+  live_add_fx: "Use track=master for master FX including ReaLimit. Add an installed effect or instrument to the end of a track's FX chain. plugin is an exact name or identifier from /plugins, for example \"VST: ReaEQ (Cockos)\". Returns its chain index, GUID and parameter count.",
   live_remove_fx: "Remove one FX from a track's chain, confirmed by fxGuid or fxName.",
-  live_write_fx_automation: "Write automation points for one FX parameter, creating the envelope if there is none. points are {beat, normalized 0-1, shape} in time order (shape 0 linear, 1 square; default linear). Existing points from the first new point to the last are replaced; points outside that range stay. Identify the FX by fxGuid or fxName and the parameter by index or exact parameterName. Requires a 0-1 parameter and a stopped transport.",
+  live_write_fx_automation: "Write automation points for one FX parameter, creating the envelope if there is none. points are {beat, normalized 0-1, shape} in time order (shape 0 linear, 1 square; default linear). Existing points from the first new point to the last are replaced; points outside that range stay. Identify the FX by fxGuid or fxName and the parameter by index or exact parameterName. Maps normalized values to native parameter ranges. Stop transport first.",
   live_delete_track: "Delete a track with its items, FX and sends. Supply trackGuid from /tracks as an identity check. One undo step restores it.",
 };
 const baseCapabilities = Object.entries({...musicSchemas, live_batch: batchSchema}).map(
@@ -257,9 +266,11 @@ const baseCapabilities = Object.entries({...musicSchemas, live_batch: batchSchem
       name === "live_batch"
         ? "Run 1-64 live edit capabilities as one transaction and one native undo step. Each step is {capability, args} using that capability's own schema. If any step fails, the earlier steps are undone and the project is left as read. A new track takes the next free index, so later steps can address it. For a new parallel bus, append one live_add_track then one or more live_add_send steps with {source, sourceGuid, destinationFromStep: 1, pair, gainDb}. Preview with dryRun, then apply identical steps with the previewToken. Other step types validate against existing state. Not allowed: live_batch, live_revert_fx_edit, live_transport, live_compose_piece, live_write_part (the last two are already one undo step)."
         : name === "live_edit_fx_envelope_point"
-        ? "Adjust one existing interior FX automation point. Read the parameter's /envelope first. Preserves its time and adjacent anchors; supports linear/square segments on unscaled 0-1 controls."
+        ? "Adjust one existing interior FX automation point. Read the parameter's /envelope first. Preserves its time and adjacent anchors; supports linear/square segments on normalized controls including scaled ranges."
         : name === "live_add_send"
         ? "Create a post-fader stereo audio send to destination channels 1/2 or sidechain 3/4. Read track GUIDs first. MIDI is disabled."
+        : name === "live_add_sidechain"
+        ? "Add a 3/4 send and ReaComp with auxiliary detector in one undo step. Stop transport and read track GUIDs. Optional compressor threshold and ratio are normalized. Returns parameter readbacks."
         : name === "live_revert_fx_edit"
         ? "Undo the most recent guarded FX edit using its returned undoToken while the project is still at that revision."
         : name === "live_set_fx_parameter"

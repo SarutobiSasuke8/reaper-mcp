@@ -1,5 +1,7 @@
 import {
   readFile,
+  readdir,
+  lstat,
   writeFile,
   rename,
   unlink,
@@ -24,6 +26,11 @@ const replySchema = z.object({
   result: z.unknown().optional(),
   error: z.string().optional(),
 });
+const receiptSchema = z.object({
+  id: z.string().uuid(), sequence: z.number().int().positive(),
+  completed: z.number().int(), action: z.string().regex(/^[a-z_]{1,80}$/),
+  status: z.enum(["completed", "error"]), revision: z.number().int().optional(),
+});
 export class LiveBridge {
   private queue: Promise<unknown> = Promise.resolve();
   private context?: { project: string; revision: number };
@@ -47,6 +54,26 @@ export class LiveBridge {
     this.queue = pending.catch(() => {});
     return pending;
   }
+  async outcomes(id?: string) {
+    if (id !== undefined) z.string().uuid().parse(id);
+    const files = await readdir(this.directory).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT") return [];
+      throw err;
+    });
+    const rows: z.infer<typeof receiptSchema>[] = [];
+    for (const name of files) {
+      if (!/^outcome-(?:0|[1-9]\d?|1[01]\d|12[0-7])\.json$/.test(name)) continue;
+      const file = path.join(this.directory,name);
+      try {
+        const info = await lstat(file);
+        if (!info.isFile() || info.size > 1024) continue;
+        const row = receiptSchema.parse(JSON.parse(await readFile(file,"utf8")));
+        if (row.id === id) return row;
+        rows.push(row);
+      } catch { /* Rotating, incomplete or invalid slot is never proof of a write. */ }
+    }
+    return id ? { id, status: "unknown" } : rows.sort((a,b) => b.sequence-a.sequence);
+  }
   private async exchange(
     operation: string,
     fields: Record<string, unknown>,
@@ -58,21 +85,24 @@ export class LiveBridge {
         "Bridge directory does not exist",
       );
     });
+    const receipt = (operation === "call" || operation === "batch") && !fields.dryRun;
     const id = randomUUID(),
       request = path.join(root, `${id}.request`),
       response = path.join(root, `${id}.json`),
       temp = path.join(root, `${id}.tmp`);
+    let published = false;
     try {
       const deadline = Date.now() + timeoutMs;
       // The bridge decoder rejects null, so absent values are dropped rather than sent.
       const body = JSON.stringify(
-        { ...fields, protocol: BRIDGE_PROTOCOL, id, deadline, op: operation },
+        { ...fields, ...(receipt && { receipt: true }), protocol: BRIDGE_PROTOCOL, id, deadline, op: operation },
         (_key, value) => (value === null ? undefined : value),
       );
       if (Buffer.byteLength(body) > MAX_REQUEST_BYTES)
         throw new ToolError("limit", "Live request exceeds 1 MB");
       await writeFile(temp, body, { flag: "wx" });
       await rename(temp, request);
+      published = true;
       while (Date.now() < deadline) {
         let content: string | undefined;
         try {
@@ -96,14 +126,25 @@ export class LiveBridge {
               "live_rejected",
               result.error?.slice(0, 300) ?? "Bridge rejected operation",
             );
+          if (receipt && result.result && typeof result.result === "object")
+            return { ...result.result, operationId: id };
           return result.result;
         }
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
       throw new ToolError(
         "live_timeout",
-        "Bridge timed out; mutation outcome is unknown. Inspect live state before retrying; no offline fallback occurred",
+        receipt ? "Bridge timed out. Check /operations/" + id + " and read live state before retrying. No replay occurred."
+          : "Bridge timed out. No offline fallback occurred.",
       );
+    } catch (error) {
+      if (receipt && published && !(error instanceof ToolError && error.code === "live_rejected")) {
+        this.context = undefined;
+        this.preview = undefined;
+        if (!(error instanceof ToolError && error.code === "live_timeout"))
+          throw new ToolError("live_interrupted", "Reply unavailable. Check /operations/" + id + " and inspect live state before retrying.");
+      }
+      throw error;
     } finally {
       // The bridge owns request removal. Removing it here races an in-flight mutation.
       await unlink(temp).catch(() => {});
@@ -123,7 +164,7 @@ export class LiveBridge {
   async list(objectPath: string, offset: number, limit: number, region?: {name: string; occurrence?: number}): Promise<unknown> {
     if (objectPath === "/project/session/tracks" || objectPath === "/project/session/selected_tracks")
       return this.get(`${objectPath}/page/${offset}/${limit}`, region);
-    if (/^\/tracks\/[^/]+\/fx\/\d+\/parameters$/.test(objectPath))
+    if (/^\/(?:tracks\/[^/]+|project\/master)\/fx\/\d+\/parameters$/.test(objectPath))
       return this.get(`${objectPath}/page/${offset}/${limit}`);
     const all = await this.get(objectPath);
     if (!Array.isArray(all))
@@ -142,7 +183,7 @@ export class LiveBridge {
     action: string,
     args: Record<string, unknown>,
     dryRun: boolean,
-    timeoutMs = 60000,
+    timeoutMs = action === "live_insert_instrument" || action === "live_add_fx" ? 180000 : 60000,
   ): Promise<any> {
     const result = await this.request(
       "call",
@@ -170,7 +211,7 @@ export class LiveBridge {
     const result = await this.request(
       "batch",
       { ...state, steps, dryRun },
-      60000,
+      steps.some(step => ["live_insert_instrument","live_add_fx"].includes(step.action)) ? 180000 : 60000,
     );
     this.context = { project: result.project, revision: result.revision };
     if (dryRun && result.valid) {

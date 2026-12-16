@@ -1,4 +1,6 @@
 import { access, mkdtemp, open, writeFile, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { writeRpp } from "./rpp/index.js";
@@ -89,7 +91,31 @@ export async function runProcess(
     });
   });
 }
+// Process-local and content-addressed. Never reuse live, MIDI or FX renders.
+const recent = new Map<string, { file: string; digest: string }>();
+async function hashFile(file: string) {
+  if (!(await stat(file)).isFile()) throw new ToolError("invalid_path","Regular file required");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+async function fingerprint(song: Song, executable: string, root: string) {
+  const sources = new Set<string>();
+  for (const track of song.tracks) {
+    if (track.fx.length) return;
+    for (const item of track.items) {
+      if (item.kind !== "audio" || !/\.wav$/i.test(item.file)) return;
+      sources.add(item.file);
+    }
+  }
+  if (!sources.size) return;
+  const hash = createHash("sha256").update(JSON.stringify([root, executable, song]));
+  for (const file of [executable,...sources]) hash.update(await hashFile(file));
+  return hash.digest("hex");
+}
+
 export interface RenderOptions {
+  fresh?: boolean;
   target: "mix" | "stems" | "regions";
   timeoutMs?: number;
 }
@@ -97,7 +123,7 @@ export async function renderSong(
   song: Song,
   workspace: Workspace,
   options: RenderOptions,
-): Promise<{ files: string[]; elapsedMs: number }> {
+): Promise<{ files: string[]; elapsedMs: number; reused?: boolean }> {
   const executable = await locateReaper();
   if (!executable)
     throw new ToolError(
@@ -109,6 +135,18 @@ export async function renderSong(
   for (const t of validated.tracks)
     for (const item of t.items)
       if (item.kind === "audio") item.file = await workspace.resolve(item.file);
+  const started = Date.now();
+  const key = options.target === "mix" && !options.fresh
+    ? await fingerprint(validated, executable, workspace.root) : undefined;
+  const previous = key && recent.get(key);
+  if (previous) {
+    try {
+      const file = await workspace.resolve(previous.file);
+      if (await wavComplete(file) && await hashFile(file) === previous.digest)
+        return { files: [previous.file], elapsedMs: Date.now()-started, reused: true };
+    } catch { /* Missing or moved output. Make a new render. */ }
+    recent.delete(key);
+  }
   const jobs: { name: string; song: Song }[] = [];
   if (options.target === "mix") jobs.push({ name: "mix", song: validated });
   if (options.target === "stems")
@@ -145,9 +183,8 @@ export async function renderSong(
   const folder = await mkdtemp(path.join(workspace.root, "render-"));
   const cfg = path.join(folder, "isolated.ini");
   await writeFile(cfg, isolatedIni());
-  const started = Date.now(),
-    files: string[] = [];
-  const timeout = options.timeoutMs ?? 120000;
+  const files: string[] = [];
+  const timeout = options.timeoutMs ?? 300000;
   for (const job of jobs) {
     const remaining = timeout - (Date.now() - started);
     if (remaining <= 0)
@@ -176,12 +213,17 @@ export async function renderSong(
     try {
       size = (await stat(output)).size;
     } catch {}
-    if (size <= 44)
+    if (size <= 44 || !(await wavComplete(output)))
       throw new ToolError(
         "missing_output",
         "REAPER did not produce a nonempty WAV",
       );
     files.push(path.relative(workspace.root, output).replaceAll("\\", "/"));
+  }
+  if (key && key === await fingerprint(validated, executable, workspace.root)) {
+    const file = files[0]!;
+    if (recent.size >= 16) recent.delete(recent.keys().next().value!);
+    recent.set(key, { file, digest: await hashFile(await workspace.resolve(file)) });
   }
   return { files, elapsedMs: Date.now() - started };
 }

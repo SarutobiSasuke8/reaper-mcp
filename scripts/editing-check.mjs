@@ -24,7 +24,20 @@ async function ownedPid(){return JSON.parse(await readFile(path.join(root,'reape
 async function stopOwned(){try{const pid=await ownedPid();process.kill(pid);const end=Date.now()+10000;while(Date.now()<end){try{process.kill(pid,0);}catch{return;}await delay(100);}throw Error('Owned test process did not exit');}catch(e){if(e.code!=='ENOENT'&&e.code!=='ESRCH')throw e;}}
 try{
  await connect();console.log("Waiting for fresh managed REAPER (up to 180 seconds for cold plugin scanning)");await ready();
- if (process.argv.includes('--fx-audition')) {
+ if (process.argv.includes('--recovery')) {
+   await call('reaper_enable_toolset',{name:'editing'});
+   const create=()=>call('reaper_run',{capability:'live_add_track',args:{name:'Receipt test'},dryRun:false});
+   const original=await call('reaper_get',{path:'/tracks'});
+   const result=await create();
+   assert.ok(result.operationId);
+   await client.close();
+   await connect();
+   const receipt=await call('reaper_get',{path:'/operations/'+result.operationId});
+   assert.equal(receipt.status,'completed');
+   assert.equal(receipt.revision,result.revision);
+   assert.equal((await call('reaper_get',{path:'/tracks'})).length,original.length+1);
+   console.log('Reconnected after one write',receipt);
+ } else if (process.argv.includes('--fx-audition')) {
    await checkFxAudition({root,catalogue,call});
  } else if (process.argv.includes('--routing')) {
    const routing=await checkRouting({root,catalogue,call});

@@ -230,8 +230,12 @@ local function tempo_map(p)
   local bpm,beats_per_bar=reaper.GetProjectTimeSignature2(p)
   return {projectBpm=bpm,beatsPerBar=beats_per_bar,markers=points}
 end
+local function fx_target(p,ref)
+  if ref=="master" then return reaper.GetMasterTrack(p) end
+  return resolve_track(p,ref)
+end
 local function track_fx(p, track_ref, fx)
-  local t=resolve_track(p,track_ref)
+  local t=fx_target(p,track_ref)
   assert(fx>=0 and fx<reaper.TrackFX_GetCount(t),"Track FX not found")
   assert(not reaper.TrackFX_GetOffline(t,fx),"Track FX is offline")
   return t
@@ -372,10 +376,12 @@ local function get_value(p, object_path, region)
     local _,resolved=resolve_track(p,guid)
     object_path="/tracks/"..resolved..rest
   end
+  local master=object_path:match("^/project/master/fx/(%d+/parameters.*)$")
+  if master then object_path="/tracks/0/fx/"..master end
   local tr,slot,control=object_path:match("^/tracks/(%d+)/fx/(%d+)/parameters/(%d+)/envelope$")
   if tr then
     local fx,index=tonumber(slot),tonumber(control)
-    local t=track_fx(p,tonumber(tr),fx)
+    local t=track_fx(p,master and "master" or tonumber(tr),fx)
     fx_parameter(t,fx,index)
     local env=reaper.GetFXEnvelope(t,fx,index,false)
     local points={__array=true}
@@ -393,7 +399,7 @@ local function get_value(p, object_path, region)
   if not ti then ti,fi=object_path:match("^/tracks/(%d+)/fx/(%d+)/parameters$") end
   if ti then
     local fx=tonumber(fi)
-    local t=track_fx(p,tonumber(ti),fx)
+    local t=track_fx(p,master and "master" or tonumber(ti),fx)
     if pi then return fx_parameter(t,fx,tonumber(pi)) end
     local count=reaper.TrackFX_GetNumParams(t,fx)
     local first,last=0,count-1
@@ -526,6 +532,11 @@ define("set_track",{undo=true,batch=true},function(p,a,result)
   end
 end)
 
+-- REAPER stores FX envelope points in native units, with optional envelope scaling.
+local function envelope_value(env,minimum,maximum,normalized)
+  assert(maximum>minimum,"Invalid parameter range")
+  return reaper.ScaleToEnvelopeMode(reaper.GetEnvelopeScalingMode(env),minimum+(maximum-minimum)*normalized)
+end
 define("live_edit_fx_envelope_point",{undo=true,batch=true},function(p,a,result)
   assert(reaper.GetPlayStateEx(p)==0,"Stop transport before editing automation")
   local fx=num(a.fx,0,9999,true)
@@ -534,7 +545,7 @@ define("live_edit_fx_envelope_point",{undo=true,batch=true},function(p,a,result)
   local param=num(a.parameter,0,reaper.TrackFX_GetNumParams(t,fx)-1,true)
   local _,minimum,maximum=reaper.TrackFX_GetParam(t,fx,param)
   local env=assert(reaper.GetFXEnvelope(t,fx,param,false),"Existing FX envelope required")
-  assert(minimum==0 and maximum==1 and reaper.GetEnvelopeScalingMode(env)==0,"Requires an unscaled 0-1 parameter")
+  assert(maximum>minimum,"Invalid parameter range")
   assert(reaper.CountAutomationItems(env)==0,"Envelope with automation items unsupported")
   local index=num(a.point,1,reaper.CountEnvelopePoints(env)-2,true)
   local left,point,right=envelope_point(env,index-1),envelope_point(env,index),envelope_point(env,index+1)
@@ -546,17 +557,23 @@ define("live_edit_fx_envelope_point",{undo=true,batch=true},function(p,a,result)
   result.before=point;result.startSeconds=left.timeSeconds;result.endSeconds=right.timeSeconds
   result.requested=num(a.normalized,0,1)
   return function()
-    assert(reaper.SetEnvelopePoint(env,index,point.timeSeconds,result.requested,point.shape,point.tension,point.selected,false),"Envelope write failed")
+    assert(reaper.SetEnvelopePoint(env,index,point.timeSeconds,envelope_value(env,minimum,maximum,result.requested),point.shape,point.tension,point.selected,false),"Envelope write failed")
     result.after=envelope_point(env,index)
   end
 end)
 
-define("live_add_send",{undo=true,batch=true},function(p,a,result)
+local function prepare_send(p,a,result)
   local src=resolve_track(p,a.source,"Source not found")
   local dest=resolve_track(p,a.destination,"Destination not found")
   assert(reaper.GetTrackGUID(src)==a.sourceGuid and reaper.GetTrackGUID(dest)==a.destinationGuid,"Track identity changed")
   assert(a.pair=="1/2" or a.pair=="3/4","Unknown destination pair")
   local dstchan=a.pair=="3/4" and 2 or 0
+  local compressor=a.compressor
+  if compressor then
+    assert(dstchan==2 and reaper.GetPlayStateEx(p)==0,"Stop transport and use pair 3/4 for compression")
+    assert(reaper.TrackFX_GetCount(dest)<128 and reaper.GetMediaTrackInfo_Value(dest,"I_FXEN")~=0,"Destination FX unavailable")
+    num(compressor.threshold,0,1);num(compressor.ratio,0,1)
+  end
   local gain=10^(num(a.gainDb,-150,12)/20)
   for i=0,reaper.GetTrackNumSends(src,0)-1 do
     assert(reaper.GetTrackSendInfo_Value(src,0,i,"P_DESTTRACK")~=dest or
@@ -580,7 +597,7 @@ define("live_add_send",{undo=true,batch=true},function(p,a,result)
   return function()
     local width=reaper.GetMediaTrackInfo_Value(dest,"I_NCHAN")
     local widened=width<dstchan+2
-    local send=-1
+    local send,fx=-1,-1
     local ok,err=pcall(function()
       if widened then assert(reaper.SetMediaTrackInfo_Value(dest,"I_NCHAN",dstchan+2),"Channel expansion failed") end
       send=reaper.CreateTrackSend(src,dest)
@@ -588,14 +605,39 @@ define("live_add_send",{undo=true,batch=true},function(p,a,result)
       local function set(key,value) assert(reaper.SetTrackSendInfo_Value(src,0,send,key,value),"Send setup failed: "..key) end
       set("I_SRCCHAN",0);set("I_DSTCHAN",dstchan);set("I_MIDIFLAGS",31);set("I_SENDMODE",0);set("D_VOL",gain)
       set("D_PAN",0);set("B_MUTE",0);set("B_PHASE",0);set("B_MONO",0)
+      if compressor then
+        fx=reaper.TrackFX_AddByName(dest,"VST: ReaComp (Cockos)",false,-1)
+        assert(fx>=0 and not reaper.TrackFX_GetOffline(dest,fx),"ReaComp unavailable")
+        local controls={fx=fx,guid=reaper.TrackFX_GetFXGUID(dest,fx)}
+        for index=0,reaper.TrackFX_GetNumParams(dest,fx)-1 do
+          local _,name=reaper.TrackFX_GetParamName(dest,fx,index,"")
+          local key=name:lower()
+          -- The native routing fixture verifies detector step 2 against a bypass stem.
+          local value=({signin=2/1084,threshold=compressor.threshold,ratio=compressor.ratio})[key]
+          if value then
+            assert(reaper.TrackFX_SetParamNormalized(dest,fx,index,value),"Compressor parameter rejected")
+            reaper.TrackFX_EndParamEdit(dest,fx,index)
+            controls[key]=fx_parameter(dest,fx,index)
+            assert(math.abs(controls[key].normalized-value)<0.00001,"Compressor readback mismatch")
+          end
+        end
+        assert(controls.signin and controls.signin.formatted=="2" and controls.threshold and controls.ratio,"Unsupported ReaComp detector")
+        result.compressor=controls
+      end
     end)
     if not ok then
+      if fx>=0 then reaper.TrackFX_Delete(dest,fx) end
       if send>=0 then reaper.RemoveTrackSend(src,0,send) end
       if widened then reaper.SetMediaTrackInfo_Value(dest,"I_NCHAN",width) end
       error(err,0)
     end
     result.index=send
   end
+end
+define("live_add_send",{undo=true,batch=true},prepare_send)
+define("live_add_sidechain",{undo=true,batch=true},function(p,a,result)
+  assert(a.compressor,"Compressor settings required")
+  return prepare_send(p,a,result)
 end)
 
 define("live_revert_fx_edit",{},function(p,a,result)
@@ -645,7 +687,7 @@ local function installed_plugin(wanted)
   error("Plugin not installed/scanned; read /plugins",0)
 end
 define("live_add_fx",{undo=true,batch=true},function(p,a,result)
-  local t=resolve_track(p,a.track)
+  local t=fx_target(p,a.track)
   assert(reaper.TrackFX_GetCount(t)<128,"FX limit")
   local found=installed_plugin(a.plugin)
   return function()
@@ -668,7 +710,8 @@ define("live_add_gain_ride",{undo=true,batch=true},function(p,a,result)
   assert(reaper.GetPlayStateEx(p)==0,"Stop transport before adding a ride")
   assert(type(a.track)=="string","Supply the track GUID")
   local track=resolve_track(p,a.track)
-  assert(reaper.GetMediaTrackInfo_Value(track,"I_NCHAN")==2,"Ride requires a stereo track")
+  local width=reaper.GetMediaTrackInfo_Value(track,"I_NCHAN")
+  assert(width==2 or width==4,"Ride requires two or four channels")
   assert(reaper.GetMediaTrackInfo_Value(track,"I_FXEN")~=0,"Enable track FX first")
   local mode=reaper.GetTrackAutomationMode(track)
   local override=reaper.GetGlobalAutomationOverride()
@@ -704,6 +747,14 @@ define("live_add_gain_ride",{undo=true,batch=true},function(p,a,result)
     local fx=reaper.TrackFX_AddByName(track,"JS:utility/volume_pan_sample_accurate_auto",false,-1)
     assert(fx>=0,"Bundled sample-accurate volume JSFX unavailable")
     local ok,err=pcall(function()
+      if width==4 then
+        -- Only touch main stereo. The detector pair passes around this effect.
+        for _,output in ipairs({0,1}) do
+          for pin=0,1 do
+            assert(reaper.TrackFX_SetPinMappings(track,fx,output,pin,1<<pin,0),"Ride pin mapping failed")
+          end
+        end
+      end
       assert(reaper.TrackFX_SetNamedConfigParm(track,fx,"renamed_name",label),"Failed to name ride")
       for param=0,2 do assert(reaper.TrackFX_SetParam(track,fx,param,0),"Failed to initialise volume/pan") end
       local env=assert(reaper.GetFXEnvelope(track,fx,0,true),"Failed to create ride envelope")
@@ -726,7 +777,7 @@ define("live_write_fx_automation",{undo=true,batch=true},function(p,a,result)
   local param=resolve_parameter(t,fx,a)
   fx_parameter(t,fx,param)
   local _,minimum,maximum=reaper.TrackFX_GetParam(t,fx,param)
-  assert(minimum==0 and maximum==1,"Requires an unscaled 0-1 parameter")
+  assert(maximum>minimum,"Invalid parameter range")
   local rows,last={},-1
   local points=list(a.points,512)
   assert(#points>=1,"Give at least one point")
@@ -739,7 +790,6 @@ define("live_write_fx_automation",{undo=true,batch=true},function(p,a,result)
   end
   local existing=reaper.GetFXEnvelope(t,fx,param,false)
   if existing then
-    assert(reaper.GetEnvelopeScalingMode(existing)==0,"Requires an unscaled 0-1 parameter")
     assert(reaper.CountAutomationItems(existing)==0,"Envelope with automation items unsupported")
   end
   result.createsEnvelope=existing==nil
@@ -747,10 +797,9 @@ define("live_write_fx_automation",{undo=true,batch=true},function(p,a,result)
   result.startSeconds=rows[1].time;result.endSeconds=last
   return function()
     local env=assert(reaper.GetFXEnvelope(t,fx,param,true),"Envelope creation failed")
-    assert(reaper.GetEnvelopeScalingMode(env)==0,"Requires an unscaled 0-1 parameter")
     reaper.DeleteEnvelopePointRange(env,rows[1].time-0.0000005,last+0.0000005)
     for _,r in ipairs(rows) do
-      assert(reaper.InsertEnvelopePoint(env,r.time,r.value,r.shape,0,false,true),"Envelope write failed")
+      assert(reaper.InsertEnvelopePoint(env,r.time,envelope_value(env,minimum,maximum,r.value),r.shape,0,false,true),"Envelope write failed")
     end
     reaper.Envelope_SortPoints(env)
     result.pointCount=reaper.CountEnvelopePoints(env)
@@ -1488,6 +1537,27 @@ local function execute(req)
 end
 
 -- Transport -----------------------------------------------------------------
+-- Bounded completion journal survives server disconnects. Never store arguments,
+-- filenames, undo tokens or the project key (which contains the project path).
+local receipt_slot
+local function write_receipt(req,ok,result)
+  if not receipt_slot then
+    receipt_slot=0
+    for i=0,127 do
+      local f=io.open(root.."/outcome-"..i..".json","rb")
+      if f then
+        local valid,row=pcall(decode,f:read(1024) or ""); f:close()
+        if valid and type(row)=="table" and type(row.sequence)=="number" then receipt_slot=math.max(receipt_slot,row.sequence) end
+      end
+    end
+  end
+  receipt_slot=receipt_slot+1
+  local name="outcome-"..(receipt_slot%128)..".json"
+  local row={id=req.id,sequence=receipt_slot,completed=os.time(),action=req.op=="batch" and "live_batch" or req.action,
+    status=ok and "completed" or "error",revision=ok and result.revision or nil}
+  os.remove(root.."/"..name)
+  atomic(name,json(row))
+end
 local function write_heartbeat()
   -- Windows Lua rename cannot replace an existing file. Readers tolerate the short gap.
   os.remove(root.."/heartbeat.json")
@@ -1542,6 +1612,10 @@ local function loop()
             else
               deadline=tonumber(req.deadline)
               ok,result=pcall(execute,req)
+              if req.receipt==true and not req.dryRun and (req.op=="call" or req.op=="batch") then
+                -- A failed journal write must never make a completed edit look retryable.
+                pcall(write_receipt,req,ok,result)
+              end
             end
           end
           -- Native plugin/project loads can block the UI thread. Refresh liveness

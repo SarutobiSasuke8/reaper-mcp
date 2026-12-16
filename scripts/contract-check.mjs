@@ -28,6 +28,12 @@ try {
   const denied = await client.callTool({ name:"reaper_project", arguments:{operation:"new", mode:"offline"} });
   assert.ok(denied.isError);
   const capabilities = await call("reaper_find_capability", {query:""});
+  const catalogue = await call("reaper_describe");
+  assert.ok(catalogue.capabilities.includes("live_add_sidechain"));
+  const [direct] = await call("reaper_find_capability",{query:"STEMS render"});
+  assert.equal(direct.name,"reaper_render");
+  assert.equal(direct.kind,"tool");
+  assert.ok((await call("reaper_describe",{subject:direct.name})).definition.schema);
   const [editing] = await call("reaper_list_toolsets");
   assert.deepEqual(capabilities.map(c => c.name).sort(), [...editing.capabilities].sort());
   for (const capability of capabilities) {

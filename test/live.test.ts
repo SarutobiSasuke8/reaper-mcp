@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { call } from "../src/server.js";
 import { LiveBridge } from "../src/live.js";
 import { bridgeState } from "../src/startup.js";
 import { ReaperService } from "../src/service.js";
@@ -138,4 +139,30 @@ test("a bridge from an older package is reported as outdated, not as live", asyn
   const svc = new ReaperService(await Workspace.open(root), true, new LiveBridge(root));
   await assert.rejects(svc.selectMode("live"), /older REAPER MCP bridge/);
   assert.equal(await svc.selectMode("offline"), "offline");
+});
+
+test("lost mutation reply requires a new read and can be reconciled after restart", async () => {
+  const f = await fixture(() => ({ project: "p", revision: 3, value: [] }));
+  await f.bridge.get("/tracks");
+  f.stop();
+  let id = "";
+  await assert.rejects(f.bridge.mutate("live_add_track", {name:"Bass"}, false, 50), (e: Error) => {
+    id = e.message.match(/operations\/([0-9a-f-]+)/)?.[1] ?? "";
+    return id.length === 36;
+  });
+  await assert.rejects(f.bridge.mutate("live_add_track", {name:"Bass"}, false), /Read/);
+  const bridge = new LiveBridge(f.bridge.directory);
+  const svc = new ReaperService(await Workspace.open(bridge.directory), true, bridge);
+  const read = async (path: string) => {
+    const response = await call(svc, "reaper_get", {path});
+    assert.ok(!response.isError);
+    return response.structuredContent!.result;
+  };
+  assert.deepEqual(await read("/operations/"+id), {id,status:"unknown"});
+  const receipt = {id,sequence:1,completed:1234,action:"live_add_track",status:"completed",revision:4};
+  await writeFile(path.join(bridge.directory,"outcome-1.json"), JSON.stringify({...receipt,secret:"ignored"}));
+  await writeFile(path.join(bridge.directory,"outcome-2.json"), "corrupt");
+  assert.deepEqual(await read("/operations/"+id),receipt);
+  assert.deepEqual(await read("/operations"),[receipt]);
+  assert.equal((await readdir(bridge.directory)).filter(n=>n.endsWith(".request")).length,0);
 });

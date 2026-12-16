@@ -23,37 +23,25 @@ export async function checkRouting({root, catalogue, call}) {
   const run=(capability,args,dryRun=false)=>call('reaper_run',{capability,args,dryRun});
   const [kick,bass]=await get('/tracks');
   const route={source:0,sourceGuid:kick.guid,destination:1,destinationGuid:bass.guid,pair:'3/4'};
-  await run('live_add_send',route,true);
+  const stemTrack={index:1,guid:bass.guid};
+  const section={startBeat:0,endBeat:16,tailSeconds:0};
+  const stem=async()=> (await call('reaper_render',{target:'stems',stemTrack,section,timeoutMs:240000})).files[0];
+  await assert.rejects(call('reaper_render',{target:'stems',stemTrack:{...stemTrack,guid:'wrong'},section}),/identity/);
+  const baseline=await stem();
+  await run('live_add_sidechain',route,true);
   assert.deepEqual(await get('/tracks/0/sends'),[]);
   await assert.rejects(run('live_add_send',{...route,destinationGuid:'wrong'}),/identity/);
-  await run('live_add_send',route);
+  const {compressor}=await run('live_add_sidechain',route);
   const [send]=await get('/tracks/0/sends');
   assert.equal(send.destinationGuid,bass.guid);
   assert.equal(send.destinationChannel,2);
   assert.equal(send.midiFlags & 31,31);
   await assert.rejects(run('live_add_send',route),/already exists/);
   await assert.rejects(run('live_add_send',{source:1,sourceGuid:bass.guid,destination:0,destinationGuid:kick.guid}),/feedback/);
-  const stemTrack={index:1,guid:bass.guid};
-  const section={startBeat:0,endBeat:16,tailSeconds:0};
-  const stem=async()=> (await call('reaper_render',{target:'stems',stemTrack,section,timeoutMs:240000})).files[0];
-  await assert.rejects(call('reaper_render',{target:'stems',stemTrack:{...stemTrack,guid:'wrong'},section}),/identity/);
-  const baseline=await stem();
-  const plugin=(await get('/plugins')).find(p=>p.name.includes('ReaComp (Cockos)'));
-  assert.ok(plugin,'Bundled ReaComp must be installed');
-  await writeFile(catalogue,JSON.stringify([{id:'reacomp',name:'ReaComp',plugin:plugin.name}]));
-  await run('live_insert_instrument',{track:1,instrument:'reacomp'});
   const [fx]=await get('/tracks/1/fx');
-  const params=await get('/tracks/1/fx/0/parameters');
-  async function set(name,normalized) {
-    const param=params.find(p=>p.name.toLowerCase()===name);
-    assert.ok(param,'Missing '+name+' in '+params.map(p=>p.name).join(', '));
-    return (await run('live_set_fx_parameter',{track:1,fx:0,fxGuid:fx.guid,parameter:param.index,normalized})).after;
-  }
-  // ReaComp 7.86 exposes detector pair 3/4 as step 2 of 1084.
-  const detector=await set('signin',2/1084);
+  const {signin:detector,threshold,ratio}=compressor;
+  assert.equal(fx.guid,compressor.guid);
   assert.equal(detector.formatted,'2');
-  const threshold=await set('threshold',0.1);
-  const ratio=await set('ratio',1);
   const ducked=await stem();
   const load=async file=>decodeWav(await readFile(path.join(root,file)));
   const before=await load(baseline), after=await load(ducked);
@@ -97,5 +85,25 @@ export async function checkRouting({root, catalogue, call}) {
   const automationDeltas=[[1,1.5],[2.4,2.8],[3.4,3.8],[6,7]].map(([lo,hi])=>level(automatedAudio,lo,hi)-level(automationBaseline,lo,hi));
   console.log('Automation deltas',automationDeltas);
   assert.ok(automationDeltas[2]>3 && [0,1,3].every(i=>Math.abs(automationDeltas[i])<0.2));
+  const ride=await run('live_add_gain_ride',{track:bass.guid,rideId:'aux',unit:'seconds',
+    points:[{position:0,gainDb:0},{position:2,gainDb:-3},{position:4,gainDb:0}]});
+  const ref={track:1,fx:ride.fx,fxGuid:ride.fxGuid,parameter:0};
+  await run('live_write_fx_automation',{...ref,points:[0,1,2].map(beat=>({beat,normalized:beat/2}))});
+  const pathEnv='/tracks/1/fx/'+ride.fx+'/parameters/0/envelope';
+  const points=(await get(pathEnv)).points;
+  assert.ok(points[2].value-points[0].value>1);
+  await run('live_edit_fx_envelope_point',{...ref,point:1,timeSeconds:0.5,normalized:0.25});
+  assert.ok(Math.abs((await get(pathEnv)).points[1].value-(points[0].value*0.75+points[2].value*0.25))<1e-5);
+  const limiter=(await get('/plugins')).find(p=>p.name.includes('ReaLimit (Cockos)'));
+  assert.ok(limiter,'Install ReaLimit');
+  const added=await run('live_add_fx',{track:'master',plugin:limiter.name});
+  const master={track:'master',fx:added.fx,fxGuid:added.guid};
+  assert.equal((await get('/project/master/fx'))[added.fx].guid,added.guid);
+  const parameterPath='/project/master/fx/'+added.fx+'/parameters';
+  assert.ok((await get(parameterPath)).length);
+  await run('live_set_fx_parameter',{...master,parameter:0,normalized:0.75});
+  assert.ok(Math.abs((await get(parameterPath+'/0')).normalized-0.75)<0.001);
+  await run('live_remove_fx',master);
+  assert.equal((await get('/project/master/fx')).length,added.fx);
   return {baseline,ducked,section,windows,deltas,detector,threshold,ratio,automated,automationDeltas};
 }

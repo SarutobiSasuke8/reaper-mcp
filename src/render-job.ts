@@ -12,7 +12,7 @@ import { alive } from "./startup.js";
 import { Workspace } from "./workspace.js";
 
 const id = z.string().uuid();
-const timeout = z.number().int().min(1000).max(600000).default(120000);
+const timeout = z.number().int().min(1000).max(600000).default(300000);
 export const startJobCapability = {
   name: "start_render_job",
   toolset: "editing",

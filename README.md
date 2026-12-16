@@ -1,5 +1,18 @@
 # reaper-mcp
 
+## Mixing and recovery
+
+Load the matching server and Lua bridge together. An existing REAPER process keeps the script it started with. Save your work before restarting a managed session.
+
+- Call `reaper_describe` without a subject for the project schema, tool names, capabilities and live paths. Search accepts several terms in any order. For example, `render stems` includes the direct tool `reaper_render`. Call results marked `kind: tool` directly. An empty query still lists only capabilities for `reaper_run`.
+- For offline WAV-only mixes without FX, the server remembers up to 16 renders in memory. An identical request returns the original path and `reused: true` after checking the song, executable, source and output hashes. Treat the file as shared. Pass `fresh: true` for a new file. Live projects, MIDI, FX, stems and regions always render afresh. The default render budget is 300 seconds per batch. For long live mixes, use `start_render_job` and check `/render_jobs/{id}` after reconnecting.
+- For sidechain compression stop playback, read `/tracks`, enable editing and preview `live_add_sidechain`. Supply `source`, `sourceGuid`, `destination` and `destinationGuid` from that read. Apply the same arguments with dry run off. This adds a post-fader send to 3/4 and appends ReaComp in one undo step. The default normalized settings are `{"compressor":{"threshold":0.1,"ratio":1}}`, a strong duck. The response includes detector and control readbacks. Verify gain reduction against a bypass stem for your material. Use `live_add_send` alone for routing without the compressor.
+- To limit the master, use `live_add_fx` with `{"track":"master","plugin":"VST: ReaLimit (Cockos)"}` using the exact installed name from `/plugins`. Inspect `/project/master/fx` and `/project/master/fx/0/parameters` (substitute the actual slot). Use the same master selector and the FX GUID to set, automate or remove the effect. Check the rendered peak with `reaper_analyze`.
+- Both FX automation operations map normalized 0–1 input into native ranges and envelope scaling. Point readback stays in envelope units. Gain rides affect channels 1/2 on two- and four-channel tracks, leaving detector channels alone.
+- After an interrupted edit, use `reaper_get` on `/operations/{operationId}` with the ID from the timeout or response. If the connection dropped before you got the ID, inspect `/operations` for the latest 128 bridge outcomes, newest first. This also works offline with the same bridge directory. A completed entry records the action and revision. An error, missing entry or unknown result does not establish whether the project changed. Always read live state before deciding whether to retry. The bridge never replays a mutation automatically.
+
+Native acceptance uses disposable projects. Set `REAPER_MCP_RUN_RELEASE_CHECK=true` and run `node scripts/editing-check.mjs --routing` and `node scripts/editing-check.mjs --recovery` after building.
+
 ## A mix check with a bundled skill
 
 An agent asked to check a rendered mix can load `skill://reaper-mcp/mix-check/SKILL.md`, verify its manifest, then use the existing `reaper_analyze` tool. Run this repeatable example after `npm ci && npm run build`:
@@ -20,7 +33,7 @@ Find published Windows builds on [npm](https://www.npmjs.com/package/@sarutobi-s
 
 Compose native MIDI tracks, insert configured instruments, shape CC dynamics and keyswitch articulations, save projects and render audio through 14 MCP tools. Offline workflows also support a conservative RPP subset, MIDI/WAV import, mix/stem/region rendering and audio measurements.
 
-For the Windows 1.0.0 package, see the [v1 capability classifications and release tests](docs/v1-contract.md).
+For the Windows 1.1.0 package, see the [v1 capability classifications and release tests](docs/v1-contract.md).
 
 Windows 10/11 with a separately installed REAPER is the supported target. Native acceptance is tested on REAPER 7.86. [Install and configure](docs/install-windows.md), [supported operations and limits](docs/windows-alpha.md), [release evidence](docs/release-alpha-4.md).
 

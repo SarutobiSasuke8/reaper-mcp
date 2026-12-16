@@ -82,7 +82,7 @@ const definitions = {
     writes: false,
     description:
       "Describe a song, object path or capability, including schema units and bounds.",
-    schema: z.object({ ...mode, subject: z.string().min(1).max(256) }),
+    schema: z.object({ ...mode, subject: z.string().min(1).max(256).default("/project") }),
   },
   reaper_find_capability: {
     writes: false,
@@ -170,13 +170,14 @@ const definitions = {
       target: z.enum(["mix", "stems", "regions"]).default("mix"),
       section: sectionSchema.optional(),
       stemTrack: z.object({index, guid: string.max(200)}).strict().optional().describe("Live stems require the index and GUID of one track"),
+      fresh: z.boolean().optional().describe("Force a new offline render even for an identical audio-only mix"),
       timeoutMs: z
         .number()
         .int()
         .min(1000)
         .max(600000)
         .describe("milliseconds for the complete batch")
-        .default(120000),
+        .default(300000),
     }),
   },
   reaper_analyze: {
@@ -240,7 +241,8 @@ export async function call(
       string,
       unknown
     >;
-    const selected =
+    const recovery = name === "reaper_get" && /^\/operations(?:\/|$)/.test(String(args.path));
+    const selected = recovery ? "offline" :
       name === "reaper_health"
         ? (await service.live?.available())
           ? "live"
@@ -258,7 +260,10 @@ export async function call(
       "reaper_describe",
       "reaper_find_capability",
     ]);
-    if ((name === "reaper_get" || name === "reaper_list") && String(args.path).startsWith("/render_jobs")) {
+    if (recovery) {
+      if (!service.live) throw new ToolError("live_unavailable", "No bridge directory configured");
+      value = await service.live.outcomes(String(args.path).split("/")[2]);
+    } else if ((name === "reaper_get" || name === "reaper_list") && String(args.path).startsWith("/render_jobs")) {
       const id=String(args.path).split("/")[2];
       if(id && name==="reaper_list")throw new ToolError("invalid_path","Use get for an individual job");
       if(id)value=await jobStatus(service.workspace,id);
@@ -453,15 +458,23 @@ export async function call(
         case "reaper_describe":
           value = {
             supportedModes: ["offline", "live"],
-            definition: service.describe(args.subject as string),
+            ...(args.subject === "/project" && { capabilities: capabilityCatalogue.map(c => c.name), tools: Object.keys(definitions) }),
+            definition: args.subject === "reaper_render"
+              ? { name: "reaper_render", description: definitions.reaper_render.description, schema: z.toJSONSchema(definitions.reaper_render.schema) }
+              : service.describe(args.subject as string),
             // The path list is the same for every subject, so a capability gets a pointer to it instead of a copy.
             live: isCapability(args.subject as string) ? { paths: 'Describe "/project" for the readable and settable live paths' } : {
               get: [
                 "/project",
+                "/operations",
+                "/operations/{operationId}",
                 "/project/tempo",
                 "/project/tempo_map",
                 "/project/transport",
                 "/project/master/fx",
+                "/project/master/fx/{fx}/parameters",
+                "/project/master/fx/{fx}/parameters/{parameter}",
+                "/project/master/fx/{fx}/parameters/{parameter}/envelope",
                 "/markers",
                 "/tracks/{index}/items",
                 "/tracks/{index}/items/{item}",
@@ -492,12 +505,12 @@ export async function call(
           };
           break;
         case "reaper_find_capability":
-          value = capabilityCatalogue
-            .filter((c) =>
-              `${c.name} ${c.description}`
-                .toLowerCase()
-                .includes((args.query as string).toLowerCase()),
-            )
+          const terms = (args.query as string).toLowerCase().split(/[\s_-]+/).filter(Boolean);
+          const matches = capabilityCatalogue
+            .filter(c => {
+              const haystack = (c.name + " " + c.description).toLowerCase();
+              return terms.every(term => haystack.includes(term));
+            })
             .map((c) => ({
               name: c.name,
               description: c.description,
@@ -506,6 +519,10 @@ export async function call(
               maturity: c.maturity,
               acceptance: c.acceptance,
             }));
+          // Keep the empty catalogue enumerable by reaper_run clients.
+          value = terms.includes("render") && terms.every(t => definitions.reaper_render.description.toLowerCase().includes(t))
+            ? [{name:"reaper_render", kind:"tool", description:"Call reaper_render directly. " + definitions.reaper_render.description}, ...matches]
+            : matches;
           break;
         case "reaper_get":
           value = service.get(args.path as string);
@@ -550,6 +567,7 @@ export async function call(
           value = await service.render(
             args.target as "mix" | "stems" | "regions",
             args.timeoutMs as number,
+            Boolean(args.fresh),
           );
           break;
         case "reaper_analyze":

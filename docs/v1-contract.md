@@ -1,6 +1,6 @@
 # Windows v1 support contract
 
-The Windows 1.0.0 archive uses the compatibility surface below. Stable operations preserve their documented behaviour across compatible releases. Experimental operations can change. Deferred operations have no v1 support commitment.
+The Windows 1.1.0 archive uses the compatibility surface below. Stable operations preserve their documented behaviour across compatible releases. Experimental operations can change. Deferred operations have no v1 support commitment.
 
 ## Runtime and discovery
 
@@ -53,7 +53,7 @@ For an edit and audition in one request, preview `audition_gain_ride` with sourc
 2. Enable the editing toolset. Preview `audition_fx_parameter` with `dryRun: true`. Supply sibling `source` and new `candidate` RPP paths, a listening `section` in project seconds and a `change` with `track` (GUID), `fx` (slot), `fxGuid` (instance GUID), `parameter` (index) and `normalized` (0 to 1). The preview reads the saved RPP in a private REAPER process and returns the current parameter and the project fingerprint.
 3. Apply the same request with `dryRun: false` and the returned `sourceSha256`. A uses the saved source. B changes the parameter throughout the editable candidate. Both render from the start of the project so the listening section includes instrument and effect history. For a short wait use `waitMs: 0` and resume with `{"resume":"candidate.rpp.audition.json"}`, using your actual candidate path. The ready result includes the two listening WAVs, their measured loudness and peak levels, the A/B listening project and a manifest. Full input WAVs are limited to 64 MB each.
 4. Listen, then call `select_audition_render` with the manifest path and `choice` set to `A` or `B`. This returns the editable project, the exact full WAV at its original gain and a selection receipt.
-5. Call `verify_audition_render` with `{"receipt":"selected-render-…/selection.json","reopen":true}`. This checks the RPP fingerprint, opens it in a fresh private Windows REAPER process and renders the full mix. The report includes the new WAV, the approved sample range and the relative RMS error. Verification requires matching render lengths, sample rates and channel counts, and a passage error of 1% or less. Randomised instruments can produce a different performance on reopen. The selected WAV remains available in that case.
+5. Call `verify_audition_render` with `{"receipt":"selected-render-ï¿½/selection.json","reopen":true}`. This checks the RPP fingerprint, opens it in a fresh private Windows REAPER process and renders the full mix. The report includes the new WAV, the approved sample range and the relative RMS error. Verification requires matching render lengths, sample rates and channel counts, and a passage error of 1% or less. Randomised instruments can produce a different performance on reopen. The selected WAV remains available in that case.
 
 The audition, selection and verification calls accept `mode: "offline"` with workspace writes enabled. The native steps launch their own REAPER instances. The bundled ReaSynth fixture exercises both choices and records the time to the parameter preview and the first pair of playable WAVs.
 

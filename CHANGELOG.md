@@ -1,5 +1,11 @@
 # Changelog
 
+## Windows 1.1.0 (16 December 2026)
+
+- Reuse verified, unchanged offline WAV mixes. Raise the default render budget to 300 seconds and extend live instrument and FX insertion timeouts.
+- Add `live_add_sidechain` for a detector send and ReaComp with native readback. Support master FX, scaled envelopes and stereo gain rides on four-channel tracks.
+- Allow multi-word discovery and a subject-free project overview. Read recent live write outcomes at `/operations` after a disconnect. See [mixing and recovery](README.md#mixing-and-recovery).
+
 ## Windows 1.0.0 candidate
 
 - Bundle mix-check, reference-match, safe-live-fx and dance-arrangement workflow skills with list/get discovery and SHA-256 resource manifests on SDK v1. The 14 tools and package version are unchanged. Session templates and frequency-specific low-end mono analysis are not provided.

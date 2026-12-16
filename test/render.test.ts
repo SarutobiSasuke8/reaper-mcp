@@ -75,10 +75,23 @@ test("optional installed REAPER renders one second of audible WAV", async (t) =>
   });
   const result = await renderSong(song, workspace, {
     target: "mix",
-    // An isolated first launch can spend over 30 seconds scanning installed plugins.
-    timeoutMs: 120000,
+    // Exercise the default cold-start timeout.
   });
+  const repeat = await renderSong(song, workspace, { target: "mix" });
+  assert.equal(repeat.reused, true);
+  assert.deepEqual(repeat.files, result.files);
+  console.log("Cold / identical mix (ms)",result.elapsedMs,repeat.elapsedMs);
   const wav = decodeWav(await workspace.read(result.files[0]!));
+  // A zero launch budget proves the hit path and prevents spawning on a miss.
+  assert.equal((await renderSong(song,workspace,{target:"mix",timeoutMs:0})).reused,true);
+  await assert.rejects(renderSong(song,workspace,{target:"mix",fresh:true,timeoutMs:0}), /timeout/);
+  const source = path.join(workspace.root,"tone.wav");
+  const original = await workspace.read("tone.wav");
+  await writeFile(source,encodeWav({sampleRate,channels:[new Float32Array(sampleRate)]}));
+  await assert.rejects(renderSong(song,workspace,{target:"mix",timeoutMs:0}), /timeout/);
+  await writeFile(source,original);
+  await writeFile(path.join(workspace.root,result.files[0]!),Buffer.alloc(64));
+  await assert.rejects(renderSong(song,workspace,{target:"mix",timeoutMs:0}), /timeout/);
   assert.ok(Math.abs(wav.frames / wav.sampleRate - 1) < 0.05);
   assert.ok(
     wav.channels.some((c: Float32Array) => c.some((s) => Math.abs(s) > 0.01)),

@@ -41,7 +41,7 @@ const groups: [string, "stable" | "experimental", string[]][] = [
   ["scripts/windows-release-check.mjs", "stable", ["live_add_track", "live_insert_instrument", "live_insert_performance"]],
   ["scripts/editing-check.mjs", "stable", ["live_edit_performance", "live_set_fx_parameter", "live_revert_fx_edit"]],
   ["scripts/editing-check.mjs --fx-audition", "experimental", ["audition_fx_parameter"]],
-  ["scripts/editing-check.mjs --routing", "stable", ["live_edit_fx_envelope_point", "live_add_send", "audition_ab"]],
+  ["scripts/editing-check.mjs --routing", "stable", ["live_add_sidechain", "live_edit_fx_envelope_point", "live_add_send", "audition_ab"]],
   ["scripts/batch-check.mjs", "stable", ["live_batch", "live_insert_midi"]],
   ["scripts/windows-release-check.mjs", "experimental", ["fork_saved_project", "verify_audition_render", "live_add_gain_ride"]],
   ["test/audition.test.ts", "experimental", ["select_audition_render"]],

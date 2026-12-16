@@ -11,7 +11,7 @@ npm install --prefix "$env:LOCALAPPDATA/ReaperMCP/app" @sarutobi-sasuke/reaper-m
 To install from GitHub instead, download the tarball from the [matching Windows release](https://github.com/SarutobiSasuke8/reaper-mcp/releases) and verify it against the release checksum.
 
 ```powershell
-npm install --prefix "$env:LOCALAPPDATA/ReaperMCP/app" ./sarutobi-sasuke-reaper-mcp-1.0.0.tgz --ignore-scripts
+npm install --prefix "$env:LOCALAPPDATA/ReaperMCP/app" ./sarutobi-sasuke-reaper-mcp-1.1.0.tgz --ignore-scripts
 ```
 
 Create the workspace and register Codex using absolute paths. This example enables writes and managed REAPER startup.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Windows 1.1.0 (16 December 2026)
 
 - Reuse verified, unchanged offline WAV mixes. Raise the default render budget to 300 seconds and extend live instrument and FX insertion timeouts.
 - Add `live_add_sidechain` for a detector send and ReaComp with native readback. Support master FX, scaled envelopes and stereo gain rides on four-channel tracks.
